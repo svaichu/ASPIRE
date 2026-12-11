@@ -45,8 +45,8 @@ class SceneParams:
     """Placement / geometry shared by the entity specs, the IK and the MDP terms."""
     # From the scene's placement (1.25 m in front of the door) the UR20 reaches the latch only fully stretched, so the
     # task moves the pedestal to the machine's front-right, clear of the door's swing (see README).
-    robot_base_pos: tuple[float, float, float] = (1.627, -0.104, 0.3755)   # pedestal centre, as in the scene XML
-    robot_yaw_deg: float = -91.07                                           # UR base frame yaw (calibration/base_fit.json)
+    robot_base_pos: tuple[float, float, float] = (1.587, -0.104, 0.34)   # pedestal centre, as in the scene XML
+    robot_yaw_deg: float = -91.07                                           # UR base frame yaw (see scenes/generate_tomra.py)
     # point on the latch handle to push: +x face of the upper end of the T-grip (handle body frame)
     push_point: tuple[float, float, float] = (0.0175, 0.022, 0.035)
     # where to grasp the handle to pull the door (door-open variant): centre of the T-grip, handle body frame

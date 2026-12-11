@@ -70,34 +70,35 @@ A copy of `~/disassembly-env` (commit `4e3edbf`) with these changes. The origina
 
 | Item | Was | Now | How it was obtained |
 |---|---|---|---|
-| Wrist camera `arm_wrist` | none | 7.0 cm off the flange axis, rolled 90°, intrinsics from the capture log | `calibration/handeye.py`: SIFT + depth between 83 arm poses; 8 mm median residual |
+| Wrist camera `arm_wrist` | none | 7.0 cm off the flange axis, rolled 90°, intrinsics from the capture log (offset uncertain, see below) | `calibration/handeye.py`: SIFT + depth between arm poses |
 | Tool length | 156 mm | 160 mm | gripper label |
-| Robot distance to door face | 1.25 m | 1.28 m | `calibration/fit_base.py`: planes fitted to the home depth image |
-| Base height above floor | 0.68 m | 0.751 m | same (floor plane) |
-| Base lateral offset / yaw | 0 m / not turned | −0.104 m / −91.1° | same, plus the latch handle position in depth |
+| Robot distance to door face | 1.25 m | 1.24 m | photo of the lab at home pose, camera fitted to the arm |
+| Base height above floor | 0.68 m | 0.68 m (photo: 0.67 m) | same |
+| Base lateral offset / yaw | 0 m / not turned | −0.104 m / −91.1° | latch position; yaw from the demos' depth, confirmed by the axis marker on the table |
+
+The same photo gives a lever of 9.2 cm (measured: 9 cm), set 9 cm behind the door face
+(sim: 10 cm), with the pivot measured at 124.5 cm (sim: 124 cm). The latch geometry in the
+sim is therefore about right. The wrist depth reads too far and was not used for distances.
 
 Checks:
 
 - Sim UR20 forward kinematics reproduce the recorded flange poses: 3.7 mm median, 0.2°.
-- `calibration/compare_views.py` renders the sim next to the real images. The machine is
-  seen from about the same viewpoint, and the gripper outline is within roughly 1 cm.
-- `scenes/test_tomra.py` and the RL smoke test pass.
-- **`tasks.latch_door.scripted_check` now fails (0/4 unlocked).** Its side approach was
+- `calibration/compare_views.py` renders the sim next to the real images.
+- `scenes/test_tomra.py` passes.
+- **`tasks.latch_door.scripted_check` fails (0/4 unlocked).** Its side approach was
   designed for the old robot position. It has not been fixed.
 
 ## Still wrong in the model
 
-1. **Latch geometry.** Replaying the demos, the sim fingertip never comes closer than
-   16 cm to the sim handle, although the real fingertip touches the latch. In depth the
-   real handle is at about 1.31 m high near the front face; the sim has the pivot at
-   1.24 m and 10 cm behind the face. This needs a tape measurement of the real latch
-   (pivot height, how far behind the door face, handle shape).
-2. **Interaction mode.** The demos come at the machine straight from the front and never
-   grasp. The sim tasks push from the side and reward grasping the T-grip.
-3. **Door front.** Screen, posters and openings do not match the real door.
-4. **Contact forces.** `lock_turn` and `door_hinge` friction are untuned. Zero the recorded
-   `tcp_force` against a free-space frame before comparing.
-5. **Placeholders.** Cabinet width and depth, door size, module mass.
+1. **Latch contact.** Replaying the demos, the sim fingertip comes within 8 cm of the latch
+   pivot (it was 16 cm) but does not touch the latch. The real fingertip pushes its upper end.
+2. **Interaction mode.** The demos come at the machine from the front and never grasp.
+   The sim tasks push from the side and reward grasping the T-grip.
+3. **Camera.** Depth consistency prefers a depth scale of 0.87 and an 11.5 cm offset,
+   against 7 cm with the depth taken as is. Treat the pose as good to a few cm.
+4. **Door front.** Screen, posters and openings do not match the real door.
+5. **Contact forces** are untuned. Zero `tcp_force` against a free-space frame first.
+6. **Placeholders.** Cabinet width and depth, module mass.
 
 ## How it maps onto ASPIRE
 
@@ -117,7 +118,7 @@ closed fingers, push or pull the door edge with a fixed-width gripper). At 1 fps
 
 ## Next steps
 
-1. **Fix the latch geometry** from a measurement, then replay the demos until the sim
+1. **Close the last gap to the latch**, then replay the demos until the sim
    latch unlocks and the door opens as on the real machine.
 2. **Rework the latch and door tasks** to the demonstrated straight-on push, and verify
    with a scripted policy before any RL or agent run.
@@ -138,6 +139,6 @@ and latch geometry, so their policies should not be expected to work on the real
 
 ## Open questions
 
-- Real latch: pivot height, setback from the door face, and handle shape?
+- Camera: model number, and is its depth aligned to the colour image?
 - Which gripper width is the preferred door strategy: closed (33 mm) or open (71 mm)?
 - Is the target simulation only, or also System 2 on the real UR20?

@@ -24,10 +24,11 @@ LOCK_Z_G = 1.24                    # MEASURED: latch pivot height above floor
 HANDLE_LEN = 0.09                  # MEASURED: latch handle length 9 cm
 LOCK_Z = LOCK_Z_G - (DOOR_Z0 + 0.002)  # in door coords
 ROBOT = "ur20"                     # arm on the pedestal: "ur20" (default) or "ur10e"; always with the OnRobot 2FG7
-# Robot placement measured from the demos' wrist depth image at home (calibration/fit_base.py, base_fit.json)
-ROBOT_DIST = 1.280                 # robot base distance in front of the closed door face (m)
-ROBOT_Y = -0.104                   # base lateral offset; puts the latch handle 0.475 m to the base's side, as seen in depth
-PED_H, PED_XY = 0.751, (0.5, 0.5)  # base height above the floor, and pedestal box footprint
+# Robot placement from a photo of the lab at the home pose (camera fitted to the arm); the wrist depth reads too far
+# to be used for this. Yaw from the demos' depth plane fit, confirmed by the axis marker on the table.
+ROBOT_DIST = 1.240                 # robot base distance in front of the closed door face (m)
+ROBOT_Y = -0.104                   # base lateral offset; puts the latch handle 0.47 m to the base's side
+PED_H, PED_XY = 0.68, (0.5, 0.5)   # base height above the floor, and pedestal box footprint
 ROBOT_YAW = -91.07                 # degrees about z of the UR controller base frame
 UR_HOME = "-1.5708 -1.5708 1.5708 -1.5708 -1.5708 0"   # UR "home" keyframe (same joint convention for UR10e/UR20)
 GRIPPER_W0 = 0.035                 # OnRobot 2FG7 opening (m) in the keyframes: closed, outward-mounted fingers (35-73 mm)

@@ -10,5 +10,6 @@ Run from the repo root, in this order:
 | `uv run python -m calibration.check_placement` | replays demos, fingertip-to-latch distance | stdout |
 | `MUJOCO_GL=egl uv run python -m calibration.compare_views` | real image next to sim render | `compare_views.jpg` |
 
-`base_fit.json` is not read automatically: its values are entered by hand in
-`scenes/generate_tomra.py` and `tasks/latch_door/scene.py`.
+**Do not use `base_fit.json` for distances or heights.** The wrist depth reads too far: it put the base
+75 cm above the floor, while a photo fitted to the arm gives 67 cm (the sim uses 68 cm), 1.24 m from the
+door face. Only the yaw (-91 deg) from it is used. The same caveat applies to the 7 cm camera offset.

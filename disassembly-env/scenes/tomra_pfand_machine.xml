@@ -190,9 +190,9 @@
       <geom name="mod_io_strip_L" type="box" pos="-0.0200 0.1750 0.1300" size="0.0150 0.0250 0.1500" material="black" contype="0" conaffinity="0"/>
       <geom name="mod_io_strip_R" type="box" pos="-0.0200 -0.1750 0.1300" size="0.0150 0.0250 0.1500" material="black" contype="0" conaffinity="0"/>
     </body>
-    <body name="robot_pedestal" pos="1.6250 -0.104 0.3755">
-      <geom name="pedestal" type="box" size="0.25 0.25 0.3755" material="panel_grey" class="metal"/>
-      <frame pos="0 0 0.3755" euler="0 0 -91.07"><attach model="arm" body="base" prefix="arm_"/></frame>
+    <body name="robot_pedestal" pos="1.5850 -0.104 0.34">
+      <geom name="pedestal" type="box" size="0.25 0.25 0.34" material="panel_grey" class="metal"/>
+      <frame pos="0 0 0.34" euler="0 0 -91.07"><attach model="arm" body="base" prefix="arm_"/></frame>
     </body>
   </worldbody>
   <actuator>
