@@ -1,0 +1,25 @@
+{
+  "floor_z_in_base_m": -0.7513,
+  "floor_tilt_deg": 1.09,
+  "base_height_above_floor_m": 0.7513,
+  "front_normal_in_base": [
+    -0.0187,
+    0.9983,
+    -0.0543
+  ],
+  "front_distance_from_base_m": 1.2797,
+  "front_side_axis_in_base": [
+    -0.9998,
+    -0.0187,
+    0.0
+  ],
+  "front_side_extent_m": [
+    -0.157,
+    0.46
+  ],
+  "front_width_m": 0.617,
+  "front_height_above_floor_m": [
+    0.79,
+    1.397
+  ]
+}

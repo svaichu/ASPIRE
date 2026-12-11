@@ -1,0 +1,216 @@
+<mujoco model="tomra_pfand_machine">
+  <compiler angle="degree" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
+  <visual><headlight ambient="0.45 0.45 0.45" diffuse="0.5 0.5 0.5"/><global offwidth="1280" offheight="960"/><quality shadowsize="4096"/></visual>
+  <default>
+    <default class="metal"><geom friction="0.6 0.005 0.0001" condim="3"/></default>
+    <default class="rail"><joint damping="30" frictionloss="3" armature="0.01"/></default>
+    <default class="hinge"><joint damping="2" frictionloss="0.3" armature="0.02"/></default>
+  </default>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".78 .78 .8" rgb2=".72 .72 .74" width="256" height="256"/>
+    <material name="floor" texture="grid" texrepeat="6 6" reflectance="0.05"/>
+    <material name="body_paint" rgba="0.17 0.17 0.18 1"/>
+    <material name="door_paint" rgba="0.12 0.12 0.13 1"/>
+    <material name="panel_grey" rgba="0.38 0.39 0.41 1"/>
+    <material name="steel" rgba="0.65 0.66 0.68 1"/>
+    <material name="glass" rgba="0.05 0.08 0.1 0.9"/>
+    <material name="screen" rgba="0.55 0.7 0.85 1"/>
+    <material name="green" rgba="0.1 0.6 0.25 1"/>
+    <material name="black" rgba="0.03 0.03 0.03 1"/>
+    <material name="acrylic" rgba="0.75 0.8 0.85 0.28"/>
+    <material name="alu" rgba="0.72 0.74 0.76 1"/>
+    <material name="wall" rgba="0.93 0.94 0.95 1"/>
+    <model name="arm" file="../robots/universal_robots_ur20/ur20_2fg7.xml"/>
+  </asset>
+  <worldbody>
+    <light pos="1 -1 3" dir="-0.3 0.3 -1" diffuse=".8 .8 .8" castshadow="true"/>
+    <light pos="-1 1 3" dir="0.3 -0.3 -1" diffuse=".4 .4 .4" castshadow="false"/>
+    <geom name="floor" type="plane" size="4 4 0.05" material="floor"/>
+    <geom name="lab_wall" type="box" pos="-0.75 0 1.5" size="0.02 2 1.5" material="wall" contype="0" conaffinity="0"/>
+    <camera name="front_left" pos="2.6 1.9 1.6" xyaxes="-0.59 0.81 0 -0.27 -0.2 0.94" />
+    <camera name="front" pos="3.0 0 1.1" xyaxes="0 1 0 -0.1 0 1"/>
+    <body name="cabinet" pos="0 0 0" childclass="metal">
+    <geom name="side_left" type="box" pos="0.0000 -0.3150 1.0450" size="0.3250 0.0100 0.8650" material="panel_grey" />
+    <geom name="side_right" type="box" pos="0.0000 0.3150 1.0450" size="0.3250 0.0100 0.8650" material="panel_grey" />
+    <geom name="back" type="box" pos="-0.3150 0.0000 1.0450" size="0.0100 0.3050 0.8650" material="panel_grey" />
+    <geom name="top" type="box" pos="0.0000 0.0000 1.9000" size="0.3050 0.3050 0.0100" material="panel_grey" />
+    <geom name="floor_plate" type="box" pos="0.0000 0.0000 0.1900" size="0.3050 0.3050 0.0100" material="panel_grey" />
+    <geom name="front_upper" type="box" pos="0.3150 0.0000 1.8950" size="0.0100 0.3750 0.0150" material="body_paint" />
+    <geom name="front_lower" type="box" pos="0.3150 0.0000 0.2400" size="0.0100 0.3750 0.0600" material="body_paint" />
+    <geom name="lock_catch" type="box" pos="0.3150 0.3310 1.2230" size="0.0100 0.0080 0.0130" material="steel" />
+    <geom name="foot_rod_-1_-1" type="cylinder" pos="-0.275 -0.275 0.0950" size="0.008 0.0850" material="steel"/>
+    <geom name="foot_pad_-1_-1" type="cylinder" pos="-0.275 -0.275 0.005" size="0.03 0.005" material="black"/>
+    <geom name="foot_rod_-1_1" type="cylinder" pos="-0.275 0.275 0.0950" size="0.008 0.0850" material="steel"/>
+    <geom name="foot_pad_-1_1" type="cylinder" pos="-0.275 0.275 0.005" size="0.03 0.005" material="black"/>
+    <geom name="foot_rod_1_-1" type="cylinder" pos="0.275 -0.275 0.0950" size="0.008 0.0850" material="steel"/>
+    <geom name="foot_pad_1_-1" type="cylinder" pos="0.275 -0.275 0.005" size="0.03 0.005" material="black"/>
+    <geom name="foot_rod_1_1" type="cylinder" pos="0.275 0.275 0.0950" size="0.008 0.0850" material="steel"/>
+    <geom name="foot_pad_1_1" type="cylinder" pos="0.275 0.275 0.005" size="0.03 0.005" material="black"/>
+    </body>
+    <!-- Receipt printer module on a pull-out rail (slides toward the front) -->
+    <body name="printer_module" pos="0.02 0.15 0.85" childclass="metal">
+      <joint name="printer_slide" class="rail" type="slide" axis="1 0 0" range="0 0.28"/>
+      <inertial pos="0 0 0" mass="2.5" diaginertia="0.02 0.02 0.02"/>
+    <geom name="printer_body" type="box" pos="0.0000 0.0000 0.0000" size="0.1500 0.0800 0.0600" material="black" />
+    <geom name="printer_frame" type="box" pos="0.0000 0.0000 -0.0700" size="0.1600 0.1000 0.0075" material="steel" />
+    <geom name="paper_roll" type="box" pos="-0.0500 0.0000 0.1200" size="0.0200 0.0500 0.0700" material="wall" contype="0" conaffinity="0"/>
+    <geom name="green_guide" type="box" pos="0.1000 0.0000 0.0650" size="0.0300 0.0600 0.0100" material="green" />
+    </body>
+    <!-- Collection bin / return tray (slides toward the front) -->
+    <body name="bin" pos="-0.09 -0.05 0.415" childclass="metal">
+      <joint name="bin_slide" class="rail" type="slide" axis="1 0 0" range="0 0.30"/>
+      <inertial pos="0 0 0" mass="4" diaginertia="0.1 0.1 0.1"/>
+    <geom name="bin_floor" type="box" pos="0.0000 0.0000 -0.0900" size="0.2000 0.2300 0.0060" material="black" />
+    <geom name="bin_left" type="box" pos="0.0000 -0.2300 0.0000" size="0.2000 0.0060 0.0900" material="black" />
+    <geom name="bin_right" type="box" pos="0.0000 0.2300 0.0000" size="0.2000 0.0060 0.0900" material="black" />
+    <geom name="bin_back" type="box" pos="-0.2000 0.0000 0.0000" size="0.0060 0.2300 0.0900" material="black" />
+    </body>
+    <body name="interior_fixed" pos="0 0 0">
+    <geom name="bin_shelf" type="box" pos="-0.1000 -0.0500 0.3050" size="0.2500 0.2500 0.0050" material="steel" />
+    <geom name="scanner_housing" type="box" pos="-0.2000 -0.0950 1.4700" size="0.1000 0.1500 0.1500" material="black" contype="0" conaffinity="0"/>
+    <geom name="controller_unit" type="box" pos="-0.2200 0.2000 1.2000" size="0.0600 0.1100 0.1500" material="green" contype="0" conaffinity="0"/>
+    </body>
+    <!-- Front service door: hinged on the user's left (-y), swings outward (+x). -->
+    <body name="door" pos="0.3270 -0.3710 0.3020" childclass="metal">
+      <joint name="door_hinge" class="hinge" type="hinge" axis="0 0 1" range="-115 0" ref="0"/>
+      <inertial pos="0 0.375 0.7899999999999999" mass="12" diaginertia="2.0 2.0 0.5"/>
+    <geom name="door_panel_0" type="box" pos="0.0100 0.0600 0.0250" size="0.0100 0.0600 0.0250" material="door_paint" />
+    <geom name="door_panel_1" type="box" pos="0.0100 0.0600 0.3000" size="0.0100 0.0600 0.2500" material="door_paint" />
+    <geom name="door_panel_2" type="box" pos="0.0100 0.0600 0.8115" size="0.0100 0.0600 0.2615" material="door_paint" />
+    <geom name="door_panel_3" type="box" pos="0.0100 0.0600 1.1680" size="0.0100 0.0600 0.0950" material="door_paint" />
+    <geom name="door_panel_4" type="box" pos="0.0100 0.0600 1.4195" size="0.0100 0.0600 0.1565" material="door_paint" />
+    <geom name="door_panel_5" type="box" pos="0.0100 0.1525 0.0250" size="0.0100 0.0325 0.0250" material="door_paint" />
+    <geom name="door_panel_6" type="box" pos="0.0100 0.1525 0.8115" size="0.0100 0.0325 0.2615" material="door_paint" />
+    <geom name="door_panel_7" type="box" pos="0.0100 0.1525 1.1680" size="0.0100 0.0325 0.0950" material="door_paint" />
+    <geom name="door_panel_8" type="box" pos="0.0100 0.1525 1.4195" size="0.0100 0.0325 0.1565" material="door_paint" />
+    <geom name="door_panel_9" type="box" pos="0.0100 0.2800 0.0250" size="0.0100 0.0950 0.0250" material="door_paint" />
+    <geom name="door_panel_10" type="box" pos="0.0100 0.2800 0.8115" size="0.0100 0.0950 0.2615" material="door_paint" />
+    <geom name="door_panel_11" type="box" pos="0.0100 0.2800 1.4195" size="0.0100 0.0950 0.1565" material="door_paint" />
+    <geom name="door_panel_12" type="box" pos="0.0100 0.4875 0.0250" size="0.0100 0.1125 0.0250" material="door_paint" />
+    <geom name="door_panel_13" type="box" pos="0.0100 0.4875 0.8115" size="0.0100 0.1125 0.2615" material="door_paint" />
+    <geom name="door_panel_14" type="box" pos="0.0100 0.4875 1.1680" size="0.0100 0.1125 0.0950" material="door_paint" />
+    <geom name="door_panel_15" type="box" pos="0.0100 0.4875 1.4195" size="0.0100 0.1125 0.1565" material="door_paint" />
+    <geom name="door_panel_16" type="box" pos="0.0100 0.6710 0.0250" size="0.0100 0.0710 0.0250" material="door_paint" />
+    <geom name="door_panel_17" type="box" pos="0.0100 0.6710 0.3000" size="0.0100 0.0710 0.2500" material="door_paint" />
+    <geom name="door_panel_18" type="box" pos="0.0100 0.6710 0.8115" size="0.0100 0.0710 0.2615" material="door_paint" />
+    <geom name="door_panel_19" type="box" pos="0.0100 0.6710 1.1680" size="0.0100 0.0710 0.0950" material="door_paint" />
+    <geom name="door_panel_20" type="box" pos="0.0100 0.6710 1.4195" size="0.0100 0.0710 0.1565" material="door_paint" />
+    <geom name="screen_glass" type="box" pos="0.0220 0.5800 1.2750" size="0.0020 0.1200 0.1250" material="screen" contype="0" conaffinity="0"/>
+    <geom name="receipt_slot" type="box" pos="0.0210 0.6000 0.7200" size="0.0010 0.0500 0.0060" material="black" contype="0" conaffinity="0"/>
+    <geom name="inlet_liner_0" type="box" pos="0.0100 0.3720 1.1680" size="0.0100 0.0137 0.0030" euler="90.000 0 0" material="steel" />
+    <geom name="inlet_liner_1" type="box" pos="0.0100 0.3689 1.1918" size="0.0100 0.0137 0.0030" euler="105.000 0 0" material="steel" />
+    <geom name="inlet_liner_2" type="box" pos="0.0100 0.3597 1.2140" size="0.0100 0.0137 0.0030" euler="120.000 0 0" material="steel" />
+    <geom name="inlet_liner_3" type="box" pos="0.0100 0.3451 1.2331" size="0.0100 0.0137 0.0030" euler="135.000 0 0" material="steel" />
+    <geom name="inlet_liner_4" type="box" pos="0.0100 0.3260 1.2477" size="0.0100 0.0137 0.0030" euler="150.000 0 0" material="steel" />
+    <geom name="inlet_liner_5" type="box" pos="0.0100 0.3038 1.2569" size="0.0100 0.0137 0.0030" euler="165.000 0 0" material="steel" />
+    <geom name="inlet_liner_6" type="box" pos="0.0100 0.2800 1.2600" size="0.0100 0.0137 0.0030" euler="180.000 0 0" material="steel" />
+    <geom name="inlet_liner_7" type="box" pos="0.0100 0.2562 1.2569" size="0.0100 0.0137 0.0030" euler="195.000 0 0" material="steel" />
+    <geom name="inlet_liner_8" type="box" pos="0.0100 0.2340 1.2477" size="0.0100 0.0137 0.0030" euler="210.000 0 0" material="steel" />
+    <geom name="inlet_liner_9" type="box" pos="0.0100 0.2149 1.2331" size="0.0100 0.0137 0.0030" euler="225.000 0 0" material="steel" />
+    <geom name="inlet_liner_10" type="box" pos="0.0100 0.2003 1.2140" size="0.0100 0.0137 0.0030" euler="240.000 0 0" material="steel" />
+    <geom name="inlet_liner_11" type="box" pos="0.0100 0.1911 1.1918" size="0.0100 0.0137 0.0030" euler="255.000 0 0" material="steel" />
+    <geom name="inlet_liner_12" type="box" pos="0.0100 0.1880 1.1680" size="0.0100 0.0137 0.0030" euler="270.000 0 0" material="steel" />
+    <geom name="inlet_liner_13" type="box" pos="0.0100 0.1911 1.1442" size="0.0100 0.0137 0.0030" euler="285.000 0 0" material="steel" />
+    <geom name="inlet_liner_14" type="box" pos="0.0100 0.2003 1.1220" size="0.0100 0.0137 0.0030" euler="300.000 0 0" material="steel" />
+    <geom name="inlet_liner_15" type="box" pos="0.0100 0.2149 1.1029" size="0.0100 0.0137 0.0030" euler="315.000 0 0" material="steel" />
+    <geom name="inlet_liner_16" type="box" pos="0.0100 0.2340 1.0883" size="0.0100 0.0137 0.0030" euler="330.000 0 0" material="steel" />
+    <geom name="inlet_liner_17" type="box" pos="0.0100 0.2562 1.0791" size="0.0100 0.0137 0.0030" euler="345.000 0 0" material="steel" />
+    <geom name="inlet_liner_18" type="box" pos="0.0100 0.2800 1.0760" size="0.0100 0.0137 0.0030" euler="360.000 0 0" material="steel" />
+    <geom name="inlet_liner_19" type="box" pos="0.0100 0.3038 1.0791" size="0.0100 0.0137 0.0030" euler="375.000 0 0" material="steel" />
+    <geom name="inlet_liner_20" type="box" pos="0.0100 0.3260 1.0883" size="0.0100 0.0137 0.0030" euler="390.000 0 0" material="steel" />
+    <geom name="inlet_liner_21" type="box" pos="0.0100 0.3451 1.1029" size="0.0100 0.0137 0.0030" euler="405.000 0 0" material="steel" />
+    <geom name="inlet_liner_22" type="box" pos="0.0100 0.3597 1.1220" size="0.0100 0.0137 0.0030" euler="420.000 0 0" material="steel" />
+    <geom name="inlet_liner_23" type="box" pos="0.0100 0.3689 1.1442" size="0.0100 0.0137 0.0030" euler="435.000 0 0" material="steel" />
+      <geom name="inlet_ring" type="cylinder" pos="0.022 0.28 1.168" euler="0 90 0" size="0.110 0.002" material="steel" contype="0" conaffinity="0"/>
+    <geom name="outlet_lip" type="box" pos="0.0100 0.3600 0.0400" size="0.0700 0.2400 0.0075" material="steel" />
+    <geom name="bezel_right" type="box" pos="-0.0400 0.7320 0.7880" size="0.0600 0.0100 0.7880" material="door_paint" />
+    <geom name="bezel_left" type="box" pos="-0.0400 0.0100 0.7880" size="0.0600 0.0100 0.7880" material="door_paint" contype="0" conaffinity="0"/>
+    <geom name="lock_plate" type="box" pos="-0.0800 0.7440 0.9380" size="0.0350 0.0020 0.0600" material="steel" contype="0" conaffinity="0"/>
+      <geom name="key_cylinder" type="cylinder" pos="-0.08 0.747 0.9029999999999999" euler="90 0 0" size="0.008 0.003" material="steel" contype="0" conaffinity="0"/>
+      <body name="lock_handle" pos="-0.08 0.742 0.938">
+        <joint name="lock_turn" class="hinge" type="hinge" axis="0 -1 0" range="0 90"/>
+        <inertial pos="0 0.02 0" mass="0.15" diaginertia="0.0002 0.0002 0.0002"/>
+    <geom name="handle_grip" type="box" pos="0.0000 0.0200 0.0000" size="0.0175 0.0150 0.0450" material="black" />
+    <geom name="handle_knob" type="box" pos="0.0000 0.0380 0.0000" size="0.0225 0.0040 0.0270" material="black" />
+        <geom name="lock_shaft" type="cylinder" pos="0 -0.0035 0" euler="90 0 0" size="0.008 0.0185" material="steel"/>
+    <geom name="latch_link" type="box" pos="0.0000 -0.0265 0.0000" size="0.0100 0.0045 0.0100" material="steel" />
+    <geom name="latch_cam" type="box" pos="0.0225 -0.0360 -0.0120" size="0.0225 0.0050 0.0150" material="steel" />
+      </body>
+    <geom name="module_rail" type="box" pos="-0.0025 0.2800 1.4920" size="0.0025 0.2000 0.0060" material="steel" />
+    <geom name="module_lip_1" type="box" pos="-0.0113 0.4600 1.4760" size="0.0015 0.0150 0.0100" material="steel" />
+    <geom name="module_lip_-1" type="box" pos="-0.0113 0.1000 1.4760" size="0.0015 0.0150 0.0100" material="steel" />
+    <geom name="module_rail_stop_1" type="box" pos="-0.0025 0.4860 1.5080" size="0.0040 0.0040 0.0200" material="steel" />
+    <geom name="module_rail_stop_-1" type="box" pos="-0.0025 0.0740 1.5080" size="0.0040 0.0040 0.0200" material="steel" />
+      <body name="module_latch" pos="0 0.28 0.8959999999999999">
+        <joint name="latch_slide" class="rail" type="slide" axis="0 0 -1" range="0 0.06"/>
+        <inertial pos="-0.03 0 0" mass="0.05" diaginertia="0.00002 0.00002 0.00002"/>
+    <geom name="latch_arm" type="box" pos="-0.0338 0.0000 0.0000" size="0.0338 0.0200 0.0040" material="steel" />
+    <geom name="latch_tab" type="box" pos="-0.0647 0.0000 0.0290" size="0.0029 0.0200 0.0330" material="green" />
+      </body>
+    </body>
+    <!-- Sensor module: a free block. It hangs by two top hooks on a rail on the door and is held at the bottom by a latch (hold ctrl=0, ctrl=0.06 pulls it down to release). -->
+    <body name="sensor_module" pos="0.3230 -0.0910 1.4700" childclass="metal">
+      <freejoint name="module_free"/>
+      <inertial pos="-0.02 0 0.02" mass="3.0" diaginertia="0.04 0.04 0.07"/>
+      <geom name="mod_pcb_l" type="box" pos="-0.0008 0.1580 -0.0050" size="0.0008 0.0420 0.2550" material="green" />
+      <geom name="mod_pcb_l_up" type="box" pos="-0.0008 0.1405 0.2700" size="0.0008 0.0245 0.0200" material="green" />
+      <geom name="mod_pcb_r" type="box" pos="-0.0008 -0.1580 -0.0050" size="0.0008 0.0420 0.2550" material="green" />
+      <geom name="mod_pcb_r_up" type="box" pos="-0.0008 -0.1405 0.2700" size="0.0008 0.0245 0.0200" material="green" />
+      <geom name="mod_pcb_t" type="box" pos="-0.0008 0.0000 0.2055" size="0.0008 0.1160 0.0845" material="green" />
+      <geom name="mod_pcb_b" type="box" pos="-0.0008 0.0000 -0.1905" size="0.0008 0.1160 0.0695" material="green" />
+      <geom name="mod_cover_l" type="box" pos="-0.0560 0.1580 -0.0050" size="0.0015 0.0420 0.2550" material="acrylic" />
+      <geom name="mod_cover_l_up" type="box" pos="-0.0560 0.1405 0.2700" size="0.0015 0.0245 0.0200" material="acrylic" />
+      <geom name="mod_cover_r" type="box" pos="-0.0560 -0.1580 -0.0050" size="0.0015 0.0420 0.2550" material="acrylic" />
+      <geom name="mod_cover_r_up" type="box" pos="-0.0560 -0.1405 0.2700" size="0.0015 0.0245 0.0200" material="acrylic" />
+      <geom name="mod_cover_t" type="box" pos="-0.0560 0.0000 0.2055" size="0.0015 0.1160 0.0845" material="acrylic" />
+      <geom name="mod_cover_b" type="box" pos="-0.0560 0.0000 -0.1905" size="0.0015 0.1160 0.0695" material="acrylic" />
+      <geom name="mod_standoff_18_26" type="cylinder" pos="-0.028 0.185 0.26" euler="0 90 0" size="0.006 0.028" material="steel" contype="0" conaffinity="0"/>
+      <geom name="mod_standoff_-18_26" type="cylinder" pos="-0.028 -0.185 0.26" euler="0 90 0" size="0.006 0.028" material="steel" contype="0" conaffinity="0"/>
+      <geom name="mod_standoff_18_-23" type="cylinder" pos="-0.028 0.185 -0.23" euler="0 90 0" size="0.006 0.028" material="steel" contype="0" conaffinity="0"/>
+      <geom name="mod_standoff_-18_-23" type="cylinder" pos="-0.028 -0.185 -0.23" euler="0 90 0" size="0.006 0.028" material="steel" contype="0" conaffinity="0"/>
+      <geom name="mod_hex_0" type="box" pos="-0.0270 -0.0515 0.0791" size="0.0250 0.0706 0.0100" material="black" euler="-151.849 0 0" />
+      <geom name="mod_conn_0" type="box" pos="-0.0220 -0.0788 0.1210" size="0.0175 0.0582 0.0140" material="black" euler="-151.849 0 0" contype="0" conaffinity="0"/>
+      <geom name="mod_hex_1" type="box" pos="-0.0270 -0.1040 0.0000" size="0.0250 0.0630 0.0100" material="black" euler="-90.000 0 0" />
+      <geom name="mod_conn_1" type="box" pos="-0.0220 -0.1540 0.0000" size="0.0175 0.0513 0.0140" material="black" euler="-90.000 0 0" contype="0" conaffinity="0"/>
+      <geom name="mod_hex_2" type="box" pos="-0.0270 -0.0515 -0.0786" size="0.0250 0.0704 0.0100" material="black" euler="-27.759 0 0" />
+      <geom name="mod_conn_2" type="box" pos="-0.0220 -0.0789 -0.1205" size="0.0175 0.0580 0.0140" material="black" euler="-27.759 0 0" contype="0" conaffinity="0"/>
+      <geom name="mod_hex_3" type="box" pos="-0.0270 0.0515 -0.0786" size="0.0250 0.0704 0.0100" material="black" euler="27.759 0 0" />
+      <geom name="mod_conn_3" type="box" pos="-0.0220 0.0789 -0.1205" size="0.0175 0.0580 0.0140" material="black" euler="27.759 0 0" contype="0" conaffinity="0"/>
+      <geom name="mod_hex_4" type="box" pos="-0.0270 0.1040 0.0000" size="0.0250 0.0630 0.0100" material="black" euler="90.000 0 0" />
+      <geom name="mod_conn_4" type="box" pos="-0.0220 0.1540 0.0000" size="0.0175 0.0513 0.0140" material="black" euler="90.000 0 0" contype="0" conaffinity="0"/>
+      <geom name="mod_hex_5" type="box" pos="-0.0270 0.0515 0.0791" size="0.0250 0.0706 0.0100" material="black" euler="151.849 0 0" />
+      <geom name="mod_conn_5" type="box" pos="-0.0220 0.0788 0.1210" size="0.0175 0.0582 0.0140" material="black" euler="151.849 0 0" contype="0" conaffinity="0"/>
+      <geom name="mod_heatsink" type="box" pos="-0.0350 0.0000 0.2700" size="0.0150 0.1500 0.0600" material="alu" contype="0" conaffinity="0"/>
+      <geom name="mod_heatsink_lip" type="box" pos="-0.0200 0.0000 0.3350" size="0.0100 0.1600 0.0100" material="alu" contype="0" conaffinity="0"/>
+      <geom name="mod_hook_tab_p" type="box" pos="-0.0031 0.1800 0.3130" size="0.0015 0.0125 0.0230" material="steel" />
+      <geom name="mod_hook_toe_p" type="box" pos="-0.0008 0.1800 0.3335" size="0.0038 0.0125 0.0030" material="steel" />
+      <geom name="mod_hook_tab_n" type="box" pos="-0.0031 -0.1800 0.3130" size="0.0015 0.0125 0.0230" material="steel" />
+      <geom name="mod_hook_toe_n" type="box" pos="-0.0008 -0.1800 0.3335" size="0.0038 0.0125 0.0030" material="steel" />
+      <geom name="mod_io_strip_L" type="box" pos="-0.0200 0.1750 0.1300" size="0.0150 0.0250 0.1500" material="black" contype="0" conaffinity="0"/>
+      <geom name="mod_io_strip_R" type="box" pos="-0.0200 -0.1750 0.1300" size="0.0150 0.0250 0.1500" material="black" contype="0" conaffinity="0"/>
+    </body>
+    <body name="robot_pedestal" pos="1.6250 -0.104 0.3755">
+      <geom name="pedestal" type="box" size="0.25 0.25 0.3755" material="panel_grey" class="metal"/>
+      <frame pos="0 0 0.3755" euler="0 0 -91.07"><attach model="arm" body="base" prefix="arm_"/></frame>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="door_act" joint="door_hinge" kp="60" kv="12" ctrlrange="-115 0" forcerange="-80 80"/>
+    <position name="lock_act" joint="lock_turn" kp="20" kv="1" ctrlrange="0 90" forcerange="-10 10"/>
+    <position name="printer_act" joint="printer_slide" kp="800" kv="80" ctrlrange="0 0.28"/>
+    <position name="bin_act" joint="bin_slide" kp="800" kv="80" ctrlrange="0 0.30"/>
+    <position name="latch_act" joint="latch_slide" kp="20000" kv="400" ctrlrange="0 0.06"/>
+  </actuator>
+  <sensor>
+    <jointpos name="door_angle" joint="door_hinge"/>
+    <jointpos name="lock_angle" joint="lock_turn"/>
+    <jointpos name="printer_pos" joint="printer_slide"/>
+    <jointpos name="bin_pos" joint="bin_slide"/>
+    <jointpos name="latch_pos" joint="latch_slide"/>
+  </sensor>
+  <keyframe>
+    <key name="closed_locked" qpos="0 0 0 0 0 0.32300 -0.09100 1.47000 1.00000 0.00000 0.00000 0.00000 -1.5708 -1.5708 1.5708 -1.5708 -1.5708 0 0 0" ctrl="0 0 0 0 0 -1.5708 -1.5708 1.5708 -1.5708 -1.5708 0 0.035"/>
+    <key name="unlocked_open" qpos="0 0 -1.745 1.5708 0 0.60346 -0.41559 1.47000 0.64291 0.00000 0.00000 -0.76594 -1.5708 -1.5708 1.5708 -1.5708 -1.5708 0 0 0" ctrl="-1.745 1.5708 0 0 0 -1.5708 -1.5708 1.5708 -1.5708 -1.5708 0 0.035"/>
+  </keyframe>
+</mujoco>

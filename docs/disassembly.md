@@ -64,9 +64,9 @@ What the data is, and what it is not:
   door holds, unlocked door opens to ~91° under a 60 N handle pull, and the module only
   comes out with its latch released.
 
-## Calibrated copy of the sim: `~/disassembly-env-calibrated`
+## Calibrated copy of the sim: [`disassembly-env/`](../disassembly-env/)
 
-A copy of `disassembly-env` with these changes. The original is untouched.
+A copy of `~/disassembly-env` (commit `4e3edbf`) with these changes. The original is untouched.
 
 | Item | Was | Now | How it was obtained |
 |---|---|---|---|
