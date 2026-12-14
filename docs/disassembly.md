@@ -1,144 +1,244 @@
-# Pfand machine disassembly (TOMRA reverse vending machine)
+# TOMRA disassembly with ASPIRE: v3 plan
 
-New ASPIRE task family: a UR20 with an OnRobot 2FG7 gripper disassembles a TOMRA
-"Pfand" (bottle-deposit) machine.
+## Goal and scope
 
-| Stage | Goal | Physical success predicate | Status |
+Use the UR20 and OnRobot 2FG7 in `~/disassembly-env` to complete, in order:
+
+1. Unlock the door latch.
+2. Open the door while keeping the latch unlocked.
+3. Pick the socket wrench from its holder while preserving the open door.
+4. **Future:** remove the sensor module, only after the first three stages work reliably.
+
+Start the controller and task design from scratch on **v3**. Do not use
+`tasks/latch_door/scripted_check.py` as the baseline or extend its approach policy.
+The existing model and calibration remain inputs; controller behavior must be established
+from fresh v3 measurements and contact evidence.
+
+This plan targets simulation. Real UR20 execution is a separate integration.
+
+## Source of truth
+
+The simulator is the separate repository `~/disassembly-env`, inspected at commit
+`28070bf`. ASPIRE keeps no simulator copy. Use these files explicitly:
+
+- `scenes/tomra_pfand_machine_v3.xml`: full scene.
+- `scenes/generate_tomra_v3.py` and `scenes/v3_parts.json`: scene generation and inputs.
+- `robots/universal_robots_ur20/ur20_2fg7_v3.xml`: robot assembly.
+- `scenes/pcb_release.py`: future module release mechanism.
+
+V3 inherits calibrated robot placement and wrist camera from v2 and adds CAD fingers,
+PCB module and harness, door stopper, door nut, and a socket wrench in a holder on the
+pedestal. Record the simulator commit and scene identity in every run.
+
+**Version trap:** `scenes/test_tomra.py` loads the original scene through
+`tomra_sim.py`; `calibration/check_placement.py` loads v2; the old scripted check
+selects the original task by default. Their default results do not validate v3.
+
+## Stage contracts
+
+These are proposed acceptance criteria for the new implementation. Validate dimensions,
+clearances and holding intervals against the actual v3 geometry before freezing them.
+
+| Stage | Approach to develop | Completion evidence | Preserve |
 |---|---|---|---|
-| 1. Unlock latch | Turn the pivot latch on the door's right bezel from locked to open | latch rotated ≥ 80° (sim joint `lock_turn`) and the door no longer held by the catch | demos + sim |
-| 2. Open door | Swing the front service door outward | door angle ≥ ~30° (sim joint `door_hinge` ≤ −0.5 rad), sensor module still hanging on the door | demos + sim |
-| 3. Remove sensor module | Release bottom latch, lift ~3 cm off the hanger rail, pull out | module clear of the door frame (sim: module x < −0.08 m in door frame) | **future**: sim only, no demos |
+| `latch_unlock` | Approach from the front with fixed-width fingers; contact the lever and push along its physical unlocking arc | `lock_turn` reaches at least 80 degrees and remains unlocked after the fingers withdraw | Cabinet, door and attached module remain stable |
+| `door_open` | Reposition to the door edge or handle and push, pull or hook with a fixed-width gripper; select the feasible contact from v3 geometry | `door_hinge` reaches at most −0.5 rad (about 30 degrees open) and remains open after disengagement | Latch unlocked; module attached; no damaging collision |
+| `wrench_pick` | Approach the socket wrench in its holder, grasp an accessible section, extract along a collision-free direction, and lift clear | Wrench is clear of the holder, supported by the gripper, and follows a short lift/retreat without slipping | Door remains open; module attached |
+| `module_remove` (future) | Develop only after the first three stages pass their gates | Define after validating nut, pivot, lift and harness mechanics | All prerequisites |
 
-## Inputs
+A closed gripper or successful motion return alone does not prove a wrench grasp.
+Use relative wrench/gripper motion, holder clearance and retained support over a
+holding interval. Evaluate sustained latch and door states after contact is removed.
+The host evaluator may inspect native state; generated ASPIRE programs must receive
+only the public observations and action results.
 
-### Demonstrations: `robotics-action-group/disassembly` (Hugging Face)
+## Fresh controller development
 
-Not one LeRobot dataset but six recording sessions, each a self-contained LeRobot v3
-folder (`meta/info.json`, `data/chunk-*/file-*.parquet` with PNG RGB and float32 TIFF
-depth embedded, `session.json`, `capture_metadata.jsonl`).
+1. **Inspect v3.** Render the full scene and useful close views; identify latch axis,
+   contact surface, door sweep, wrench orientation, holder constraints, finger geometry,
+   collision geometry and reachable approach poses. Verify flange, TCP and fingertip
+   transforms. Check actuator ordering and gripper width semantics explicitly.
+2. **Build a new deterministic reference controller.** Use the native MuJoCo v3 scene
+   initially, with seeded resets, bounded robot motion, collision checks and recorded
+   observations. Move only robot joints and gripper; do not drive object joints, teleport
+   objects or apply object forces to claim robot task success. Direct object actuation
+   is useful only for separately labelled mechanism diagnostics.
+3. **Solve the latch.** Measure the contact gap at the intended push point, including
+   actual finger surfaces. Correct calibration or geometry only when the evidence
+   supports it. Establish contact, push progressively, withdraw and verify unlock.
+4. **Solve the door.** Start from verified unlock, establish a suitable contact, open,
+   disengage and verify that the door stays open. Check the stopper's behavior.
+5. **Solve wrench pickup.** Establish a stable grasp, clear the holder, lift and retreat.
+   Verify support and the earlier stage predicates.
+6. **Chain all three.** Run from the original reset without resetting between stages.
+   A stage-specific reset can help development but does not establish chain success.
 
-| Session | Task string | Episodes | Frames (1 fps) | Gripper width |
-|---|---|---|---|---|
-| `gripper_opening_…0606` | Gripper | 1 | 19 | n/a (gripper test, arm at home) |
-| `latch_opening_…3015` | Latch opening | 1 | 26 | 71 mm (mostly return to home) |
-| `latch_opening_…9559` | Latch opening | 1 | 116 | 33 mm (closed) |
-| `latch_door_opening_…2449` | Latch and Door opening | 1 | 125 | 33 mm (closed) |
-| `latch_door_opening_…4137` | Latch and Door opening | 1 | 178 | 36 mm (closed) |
-| `latch_door_opening_…4360` | Latch and Door opening | 2 | 293 + 372 | 71 mm (open) |
+Record RGB/depth views, robot commands, contact/force evidence, termination reasons
+and evaluator outcomes. Use GPU acceleration where supported; first-time Warp kernel
+compilation can delay startup. A native MuJoCo reference controller need not depend
+on mjlab or PPO.
 
-What the data is, and what it is not:
+## How to use ASPIRE for this
 
-- **Robot:** UR20, controller `192.168.56.101`, `tcp_offset` all zero, so
-  `observation.tcp_pose` is the **tool flange** in the **robot base frame**, not the
-  finger tip (the gripper label gives 16+99+45 = 160 mm from flange to tool tip).
-  Pose is `[x, y, z, rx, ry, rz]` with a UR rotation vector.
-- **Camera:** one wrist-mounted RGB-D camera, 1280×720, depth in metres (scale 0.001).
-  Images are rotated 90° relative to upright. No fixed scene camera.
-- **Control:** manual, waypoint-scripted (`movej` / `movel` URScript recorded in
-  `observation.telemetry_json → motion.urscript`). There is **no `action` column**.
-  `scripts/convert_to_lerobot.py` in `disassembly-env` derives one as the next state.
-- **Gripper:** `grip_detected` is never true and the width is constant within a
-  session. The demonstrations **push** the latch and the door with the fingers held at
-  a fixed width. They do not grasp. The 4360 session uses open fingers (71 mm), probably
-  as a fork or hook around the handle.
-- **Force:** `state.tcp_force` is recorded. Contact peaks are about 30–60 N at the latch
-  and 100–130 N while moving the door (raw magnitudes, including a sensor bias of roughly
-  10 N), a useful bound for the sim's contact model and
-  the agent's force-guard.
-- **Home:** every episode starts (or ends) at joints `[90, −120, 150, 0, 90, 0]°`, flange
-  at `(0.199, −0.254, 0.404)` m. This equals `HOME_QPOS` in the sim task.
-- **Latch contact:** the flange is near `(−0.49, −1.12, 0.63)` m in the base frame at the
-  latch push, and the door work ends near `(−0.07, −0.87, 0.67)` (closed-finger runs) or
-  `(0.14, −0.62, 0.73)` (open-finger runs).
+ASPIRE refines executable skills through repeated simulation attempts, feedback and
+revision. The initial work is to make v3 available through its existing harness contracts.
+An initial native adapter now exists in `src/cap_harness/disassembly/`. It supports
+full-v3 loading, deterministic nominal resets, typed robot state, front/wrist RGB-D,
+and 20 Hz joint/gripper stepping with guarded trajectory execution. There is currently **no runnable disassembly CLI target**.
+Changing a task name in a Robosuite command is insufficient.
 
-### Simulation: `~/disassembly-env` (MuJoCo + mjlab)
+### 1. Connect v3 to the harness
 
-- `scenes/generate_tomra.py` → `scenes/tomra_pfand_machine.xml`: cabinet, door
-  (`door_hinge`), side pivot latch (`lock_turn`), printer and bin pull-outs, free
-  `sensor_module` hanging on the door with a bottom latch (`latch_slide`). Machine
-  height, latch height (1.24 m), handle length (9 cm) and foot height are measured.
-  Cabinet width and depth, door size and module mass are placeholders.
-- `robots/`: UR20 built from UR's ROS 2 description, OnRobot 2FG7 from vendor STEP.
-- `tasks/latch_door/`: mjlab RL envs `Tomra-Latch-Push` and `Tomra-Latch-Door-Open`
-  (PPO), a scripted IK check, and a smoke test. `scenes/test_tomra.py` passes: locked
-  door holds, unlocked door opens to ~91° under a 60 N handle pull, and the module only
-  comes out with its latch released.
+Complete `src/cap_harness/disassembly/`, following the contract structure in
+`src/cap_harness/robosuite/` (adapter, action codec and task registry). Use a configurable
+external repository path, `CAP_HARNESS_DISASSEMBLY_ROOT`, defaulting to
+`~/disassembly-env`. The initial adapter reads this setting.
 
-## Calibrated copy of the sim: [`disassembly-env/`](../disassembly-env/)
+The adapter needs:
 
-A copy of `~/disassembly-env` (commit `4e3edbf`) with these changes. The original is untouched.
+- Explicit v3 loading, reproducible resets, physics stepping and lifecycle cleanup.
+- UR20 joint control and calibrated 2FG7 width control, including holding intermediate widths.
+- Frame-explicit robot state, TCP poses, wrist RGB-D observations and camera calibration.
+- Collision geometry and robot planning context matching the v3 assembly.
+- Typed motion outcomes, cancellation, step budgets and recording.
+- Host-only evaluators for `latch_unlock`, `door_open`, `wrench_pick` and the complete chain.
+- Stage presets for development plus a complete-chain reset for acceptance runs.
 
-| Item | Was | Now | How it was obtained |
-|---|---|---|---|
-| Wrist camera `arm_wrist` | none | 7.0 cm off the flange axis, rolled 90°, intrinsics from the capture log (offset uncertain, see below) | `calibration/handeye.py`: SIFT + depth between arm poses |
-| Tool length | 156 mm | 160 mm | gripper label |
-| Robot distance to door face | 1.25 m | 1.24 m | photo of the lab at home pose, camera fitted to the arm |
-| Base height above floor | 0.68 m | 0.68 m (photo: 0.67 m) | same |
-| Base lateral offset / yaw | 0 m / not turned | −0.104 m / −91.1° | latch position; yaw from the demos' depth, confirmed by the axis marker on the table |
+Register the runtime in `configs/environments.json` and the relevant runtime/CLI
+factories. Add the UR20 and gripper geometry to the PyRoki/cuRobo provider model
+registries and verify joint order, base frame, TCP and collision consistency. Keep
+fixed cabinet/holder obstacles distinct from articulated door/latch geometry and
+update planning geometry as the door moves. Use SAM3 for visual object localization
+when needed; simulator object poses belong in diagnostic/evaluator code.
 
-The same photo gives a lever of 9.2 cm (measured: 9 cm), set 9 cm behind the door face
-(sim: 10 cm), with the pivot measured at 124.5 cm (sim: 124 cm). The latch geometry in the
-sim is therefore about right. The wrist depth reads too far and was not used for distances.
+See [environment architecture](environments.md), [API reference](api-reference.md),
+and [Robosuite integration example](robosuite.md).
 
-Checks:
+### 2. Establish a reference run
 
-- Sim UR20 forward kinematics reproduce the recorded flange poses: 3.7 mm median, 0.2°.
-- `calibration/compare_views.py` renders the sim next to the real images.
-- `scenes/test_tomra.py` passes.
-- **`tasks.latch_door.scripted_check` fails (0/4 unlocked).** Its side approach was
-  designed for the old robot position. It has not been fixed.
+Port the fresh controller through the public harness API. Require the same physical
+success evidence as the native reference run. This checks that control timing,
+frames, gripper behavior and observations survive the integration.
 
-## Still wrong in the model
+### 3. Develop ASPIRE skills
 
-1. **Latch contact.** Replaying the demos, the sim fingertip comes within 8 cm of the latch
-   pivot (it was 16 cm) but does not touch the latch. The real fingertip pushes its upper end.
-2. **Interaction mode.** The demos come at the machine from the front and never grasp.
-   The sim tasks push from the side and reward grasping the T-grip.
-3. **Camera.** Depth consistency prefers a depth scale of 0.87 and an 11.5 cm offset,
-   against 7 cm with the depth taken as is. Treat the pose as good to a few cm.
-4. **Door front.** Screen, posters and openings do not match the real door.
-5. **Contact forces** are untuned. Zero `tcp_force` against a free-space frame first.
-6. **Placeholders.** Cabinet width and depth, module mass.
+Create a `TASK_CONTEXT.md` for each of the first three stages describing the object,
+approach constraints, success condition and recovery opportunities. Then use the
+[iterative-debugging skill](../.codex/skills/iterative-debugging/SKILL.md) to refine
+`latch_unlock`, followed by `latch_unlock → door_open`, and finally the three-stage chain.
+Use [evosearch](../.codex/skills/evosearch/SKILL.md) later if broader strategy search is useful.
 
-## How it maps onto ASPIRE
+Choose fixed development and held-out seed partitions before refinement. Vary base
+pose, latch friction and door damping within validated physical ranges; add wrench
+and holder variation only after reliable nominal pickup. Freeze skills before
+held-out evaluation. Report per-stage success, full-chain success, failures, seeds,
+scene/adapter/provider versions and artifact paths. Do not infer chain reliability
+from separately successful stages.
 
-ASPIRE has three relevant pieces; none of them knows this robot yet.
+Suggested agent prompt once the adapter is implemented:
 
-| ASPIRE piece | Existing example | What disassembly needs |
-|---|---|---|
-| Simulator adapter (`src/cap_harness/<sim>/`: adapter, codec, registry) exposing observations and CaP primitives over the harness API | `robosuite/` (MuJoCo-based) | a `disassembly` adapter wrapping the TOMRA MuJoCo scene with UR20 + 2FG7, wrist camera, task registry for `latch_unlock`, `door_open`, `module_remove` with seeded resets |
-| Motion / perception providers | `pyroki`, `curobo` (kinematics, planning), `sam3` (segmentation) | a UR20 robot model for pyroki/cuRobo (URDF exists upstream), and SAM3 prompts for "latch handle", "door edge", "sensor module" |
-| Skill-discovery loop | `.claude/skills/iterative-debugging`, `evosearch` | task contexts and success evaluators for the three stages. Dev and validation seeds vary the base pose, latch friction and door damping (the mjlab DR ranges already exist). |
-| Real-robot System 2 (optional, later) | `yam_real/` + `AGENTS.md` | a UR20 real adapter over RTDE/URScript plus the 2FG7 Modbus driver, following the same contract as the recorder in the demos |
+> Read docs/disassembly.md and the iterative-debugging skill. Use the disassembly
+> v3 runtime to refine latch_unlock, then door_open, then wrench_pick. First verify
+> the reference controller and stage evaluators through the public harness API.
+> Preserve completed stage predicates, record every attempt, and evaluate the frozen
+> three-stage skill chain on held-out seeds. Keep sensor-module removal deferred.
 
-The demos are mostly useful as **ground truth for calibration** and as **reference
-strategies** for the task context (approach from the side, push the latch with the
-closed fingers, push or pull the door edge with a fixed-width gripper). At 1 fps and
-5–6 episodes they are too sparse for imitation learning on their own.
+Exact launch commands should be added when runtime registration exists and has been
+validated. Existing Robosuite commands in its runbook illustrate the harness workflow.
 
-## Next steps
+## Evidence collected on 2026-12-14
 
-1. **Close the last gap to the latch**, then replay the demos until the sim
-   latch unlocks and the door opens as on the real machine.
-2. **Rework the latch and door tasks** to the demonstrated straight-on push, and verify
-   with a scripted policy before any RL or agent run.
-3. **Tune contact** against the recorded forces and fix placeholder dimensions from depth.
-4. **ASPIRE adapter.** Add `src/cap_harness/disassembly/` modelled on `robosuite/`,
-   register it in `configs/environments.json`, add a UR20 to the pyroki/cuRobo
-   providers, and write `TASK_CONTEXT.md` per stage from the demo strategy.
-5. **Run iterative-debugging** on `latch_unlock`, then `latch_unlock → door_open`, with
-   development and held-out seed partitions over the domain-randomisation ranges.
-6. **Stage 3 (sensor module).** Needs new demonstrations and modelling of the connector cables.
-7. **Real robot (optional).** A UR20 System 2 adapter with a force guard.
+These are diagnostic results, not acceptance of the new controllers:
 
-## Other work in the original environment
+- With the v3 XML selected explicitly, the locked door resisted opening (−1.1 degrees).
+  Direct actuator opening reached −99.9 degrees; a 60 N handle-body pull after unlock
+  reached −95.9 degrees. These establish mechanism behavior, not robot completion.
+- Recorded-joint replay against v3 gave a minimum fingertip-site to handle-body-origin
+  distance of 8.3–9.0 cm in the contact demonstrations. This is not a surface clearance
+  measurement or a proof of contact failure. No robot static overlaps deeper than
+  2 mm were reported by that replay check.
+- The old v3 scripted policy completed with 0/4 unlocks; its sampled TCP-to-push-point
+  distances remained about 14 cm near the end. It is excluded from the new baseline.
+- The old module-removal helper left the v3 module held even with the old latch
+  released. V3 has a different release mechanism; this helper does not validate it.
+- The mjlab v3 entity split is documented as dropping the module's cross-entity weld.
+  Verify attachment preservation before using that split for the door task. Prefer
+  the full v3 scene for the initial reference controller.
 
-`~/disassembly-env/training_journal/` records PPO latch-push runs from 2026-12-11, and a
-training run was still active in that directory. Those runs use the old robot placement
-and latch geometry, so their policies should not be expected to work on the real machine.
+## Immediate implementation order
 
-## Open questions
+Fresh v3 inspection and robot reference controller → latch unlock → door opening →
+wrench pickup → harness adapter and UR20 providers → reference run through ASPIRE →
+skill refinement and held-out chain evaluation. Sensor-module removal stays deferred
+until the first three stages meet the agreed reliability gate.
 
-- Camera: model number, and is its depth aligned to the colour image?
-- Which gripper width is the preferred door strategy: closed (33 mm) or open (71 mm)?
-- Is the target simulation only, or also System 2 on the real UR20?
+## Using the initial adapter directly
+
+Install ASPIRE with its `disassembly` extra in a supported Python environment
+(Python 3.10–3.12), and configure EGL for headless rendering:
+
+```bash
+uv venv --python 3.12 .venv-disassembly
+uv pip install --python .venv-disassembly/bin/python -e '.[disassembly]'
+export MUJOCO_GL=egl
+export CAP_HARNESS_DISASSEMBLY_ROOT="$HOME/disassembly-env"
+```
+
+```python
+from cap_harness.disassembly import DisassemblyAdapter
+from cap_harness.contracts import ArmCommand, RobotAction
+
+adapter = DisassemblyAdapter()
+try:
+    observation = adapter.reset("latch_unlock", seed=1)
+    joints = observation.robot_state.joint_positions["primary"]
+    result = adapter.step(RobotAction({
+        "primary": ArmCommand("joint_position", joints,
+                              embodiment="disassembly")
+    }))
+finally:
+    adapter.close()
+```
+
+Each step advances 50 ms. Gripper commands are normalized: 0 requests 35 mm,
+1 requests 73 mm; an omitted command preserves the previous target. All three task
+identities currently reset to the same closed, locked nominal scene, without domain
+randomization. The seed is recorded for future randomization. No task success is
+claimed by this interface. Inspection actuators are removed, the ideal wrench grasp
+is disabled, and the full-scene PCB attachment constraints are retained. Trajectory execution now validates joint names, timing, start state, joint limits,
+and a maximum target increment of 0.05 rad per tick. It monitors cancellation before
+each physics substep, limits servo tracking error to 0.15 rad, checks forbidden
+contacts, and reports convergence, timeout and horizon outcomes. Intended finger
+contacts are restricted by task and limited to 80 N per contact and 3 mm penetration.
+These are initial simulation guard settings, not calibrated physical safety limits.
+Contact monitoring is reactive; a swept-volume planner remains to be integrated.
+Numerical closed-finger overlaps below 1 micrometre are tolerated only between the
+two finger bodies. A longer closed-finger hold produced a larger overlap and was
+correctly stopped; the reference approach first opens the gripper halfway.
+Provider models, host stage evaluators, recording and CLI registration remain
+implementation work before agent skill runs.
+
+Run the native motion integration checks with:
+
+```bash
+CAP_TEST_DISASSEMBLY=1 MUJOCO_GL=egl .venv-disassembly/bin/python tests/test_disassembly_motion.py
+```
+
+`examples/disassembly/latch_reference.py` is a fresh host-side approach diagnostic.
+It solves a v3 fingertip standoff pose, executes a guarded interpolated joint path,
+and attempts a passive latch push followed by withdrawal and a one-second hold check.
+Its privileged geometry access is for reference-controller development, not an agent
+policy. Run it with the same environment settings as the motion checks. It returns
+success only after measured withdrawal of at least 8 cm and sustained unlock.
+
+Fresh v3 development reached the standoff reliably in nominal diagnostic attempts.
+A straight approach hit the door with a finger; rolling the gripper 90 degrees and
+moving 3 cm farther outside the edge cleared that obstruction. One push rotated the
+passive latch to 0.966 rad (55.3 degrees) before a contact guard stopped it. This is
+partial progress: the 80-degree unlock and post-withdrawal condition remain unverified.
+The diagnostic exposes `--strategy fixed_arc` (the default and best measured partial
+result), `--strategy feedback`, and `--strategy angled`. The feedback experiment
+reached about 30 degrees before the housing contacted the latch; the angled approach
+stopped on finger-to-door contact. These strategies remain development experiments,
+not accepted task policies. Door opening and wrench pickup have not yet been developed.
+Diagnostic logs are under `outputs/disassembly-reference/`.

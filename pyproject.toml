@@ -59,6 +59,7 @@ libero = [
   "gym==0.25.2",
   "scikit-learn",
 ]
+disassembly = ["mujoco>=3.3,<4"]
 robosuite = [
   "gym==0.25.2",
   "imageio[ffmpeg]>=2.34",
