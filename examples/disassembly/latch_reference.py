@@ -14,11 +14,51 @@ from cap_harness.contracts import ArmCommand, RobotAction, Trajectory
 from cap_harness.disassembly import DisassemblyAdapter
 
 
+
+class RecordedAdapter(DisassemblyAdapter):
+    """Capture a side view at the control frequency, including the approach."""
+
+    def __init__(self, video):
+        super().__init__(camera_width=160, camera_height=90)
+        self.video = video
+        self.writer = self.view = None
+
+    def get_observation(self):
+        observation = super().get_observation()
+        if self.video:
+            import subprocess
+            if self.view is None:
+                self.view = mujoco.Renderer(self.model, height=360, width=640)
+                self.camera = mujoco.MjvCamera()
+                self.camera.lookat[:] = self.data.body("lock_handle").xpos
+                self.camera.azimuth = -105
+                self.camera.elevation = -12
+                self.camera.distance = .42
+                self.writer = subprocess.Popen([
+                    "ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo",
+                    "-pix_fmt", "rgb24", "-s", "640x360", "-r", "20", "-i", "-",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", self.video
+                ], stdin=subprocess.PIPE)
+            self.view.update_scene(self.data, camera=self.camera)
+            self.writer.stdin.write(self.view.render().tobytes())
+        return observation
+
+    def close(self):
+        if self.view is not None:
+            self.view.close()
+            self.view = None
+            self.writer.stdin.close()
+            if self.writer.wait():
+                raise RuntimeError("Video encoding failed")
+        super().close()
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--strategy", choices=("fixed_arc", "feedback", "angled"), default="fixed_arc")
+    parser.add_argument("--strategy", choices=("two_push", "fixed_arc", "feedback", "angled"), default="two_push")
+    parser.add_argument("--video", help="Output MP4 path (requires ffmpeg)")
     args = parser.parse_args()
-    adapter = DisassemblyAdapter(camera_width=160, camera_height=90)
+    adapter = RecordedAdapter(args.video)
     try:
         state = adapter.reset("latch_unlock", 1).robot_state
         q = state.joint_positions["primary"].copy()
@@ -83,6 +123,14 @@ def main():
         else:
             targets += [pivot + [.015-.045*np.sin(angle), .05, .04*np.cos(angle)]
                         for angle in np.linspace(0, np.pi/2, 160 if args.strategy == "angled" else 65)]
+        if args.strategy == "two_push":
+            # Stop before the housing crowds the lever. Retract, approach
+            # below the opposite end and lift it to finish the rotation.
+            targets = targets[:63]
+            corners = [targets[-1] - pivot, [.10, .05, .035], [.10, .043, -.08],
+                       [.039, .043, -.08], [.039, .043, .04]]
+            for start, end in zip(corners, corners[1:]):
+                targets.extend(pivot + np.linspace(start, end, 70))
         stopped = None
         for target in targets:
             if target is None:
@@ -105,6 +153,7 @@ def main():
             if live.joint("lock_turn").qpos[0] >= np.deg2rad(80):
                 break
         angle = float(live.joint("lock_turn").qpos[0])
+        hold = []
         withdrew = False
         if stopped is None and angle >= np.deg2rad(80):
             retreat_start = live.site("arm_2fg7_fingertip").xpos.copy()
@@ -124,10 +173,13 @@ def main():
                 for _ in range(20):
                     result = adapter.step(RobotAction({"primary": ArmCommand(
                         "joint_position", current_q, gripper_position=.25, embodiment="disassembly")}))
-                    if not result.ok or live.joint("lock_turn").qpos[0] < np.deg2rad(80):
+                    hold.append(float(np.rad2deg(live.joint("lock_turn").qpos[0])))
+                    if not result.ok or result.truncated or live.joint("lock_turn").qpos[0] < np.deg2rad(80):
                         withdrew = False
                         break
         print(json.dumps({"stage": "latch_contact", "latch_angle_rad": angle,
+                          "hold_min_deg": min(hold, default=None),
+                          "final_deg": float(np.rad2deg(live.joint("lock_turn").qpos[0])),
                           "threshold_reached": bool(angle >= np.deg2rad(80)),
                           "stop": stopped, "unlocked_verified_after_withdrawal": withdrew}, indent=2), flush=True)
         return 0 if withdrew else 1

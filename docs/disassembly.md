@@ -1,5 +1,74 @@
 # TOMRA disassembly with ASPIRE: v3 plan
 
+## Session handoff, 2026-12-14
+
+**Resume with door opening in the full v3 simulation.** The default
+[`two_push` controller](../examples/disassembly/latch_reference.py) passed the
+nominal latch check twice. The external simulator was at `28070bf`.
+
+### Reproduce the result
+
+From the ASPIRE root, this session used the external simulator's existing
+Python environment with ASPIRE source on the import path. For a clean install,
+see [adapter setup](#using-the-initial-adapter-directly) below.
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 PYTHONPATH=src ~/disassembly-env/.venv/bin/python -u examples/disassembly/latch_reference.py --strategy two_push --video latch.mp4
+```
+
+Omit `--video latch.mp4` to skip encoding. The previous recording was at
+`/mnt/data/latch.mp4`, outside the repository. Regenerate it if unavailable.
+Rendering can take several minutes. Wait for the final `latch_contact` JSON.
+The first report's position and orientation errors describe the IK solution.
+An `approach_reached` report alone says nothing about latch rotation.
+
+Both completed runs used the same deterministic reset. Each passed with
+`stop=null`, `unlocked_verified_after_withdrawal=true`, and 81.38° minimum
+and final angles. The margin above 80° is only 1.38°. Different seed numbers
+currently produce the same nominal scene. The check measures rotation and
+withdrawal. Actual catch clearance still needs confirmation during door motion.
+
+### What made the latch turn
+
+The lever is recessed behind the door face. With horizontal finger separation,
+the inner finger struck the panel and bezel. Rolling the tool to separate the
+fingers vertically and moving the fingertip farther outside the door cleared
+the edge. A continuous arc still crowded the housing against the lever.
+The fixed arc reached 55° before one contact exceeded 80 N. Wrist rotation
+reached about 64° in a sweep. Changing which end of the lever receives the
+push solved the clearance problem without changing the guards.
+
+All offsets below are **world-frame millimetres relative to the initial
+`lock_handle` origin**, applied to `arm_2fg7_fingertip`. The public robot state
+reports the TCP in the UR20 base frame. Transform both the frame and tool
+offset before reusing these waypoints through the public API.
+
+1. Hold the gripper at 0.25. Point tool +Z along world −X and tool +X upward.
+   Approach (+100, +50, +40), then advance to (+15, +50, +40).
+2. Use only the first 18 of 65 arc samples after the 45 approach samples.
+   The switch occurred near 39° in the sweep. The code switches by waypoint
+   count, so changing sampling also changes the physical switch point.
+3. Retract to (+100, +50, +35), descend to (+100, +43, −80), then move
+   under the opposite end at (+39, +43, −80). Lift toward (+39, +43, +40).
+   Use 70 samples per segment and stop pushing at 80°.
+4. Command 120 mm of withdrawal along world +X. Require at least 80 mm
+   measured displacement and 20 consecutive 50 ms hold ticks at or above 80°.
+
+### Next implementation step
+
+Extract the latch sequence from `main()` into a function accepting a live
+adapter. Reset once with `door_open`, run the latch sequence, then continue
+before `close()`. Resetting between stages relocks the door. The adapter's
+`latch_unlock` contact rules reject finger contact with the door, while
+`door_open` permits it. Keep the existing force and penetration checks.
+
+Measure the moving handle relative to the door hinge and follow the door
+sweep. Verify `door_hinge <= -0.5` rad after disengagement, sustained latch
+unlock and module attachment. Record that continuous run before moving on
+to wrench pickup. The earlier 60 N body pull only tested the mechanism.
+Keep sensor removal deferred. The public harness CLI and UR20 planning
+providers still need integration.
+
 ## Goal and scope
 
 Use the UR20 and OnRobot 2FG7 in `~/disassembly-env` to complete, in order:
@@ -167,7 +236,7 @@ These are diagnostic results, not acceptance of the new controllers:
 
 ## Immediate implementation order
 
-Fresh v3 inspection and robot reference controller → latch unlock → door opening →
+Reuse the verified nominal latch sequence → door opening →
 wrench pickup → harness adapter and UR20 providers → reference run through ASPIRE →
 skill refinement and held-out chain evaluation. Sensor-module removal stays deferred
 until the first three stages meet the agreed reliability gate.
@@ -214,7 +283,7 @@ These are initial simulation guard settings, not calibrated physical safety limi
 Contact monitoring is reactive; a swept-volume planner remains to be integrated.
 Numerical closed-finger overlaps below 1 micrometre are tolerated only between the
 two finger bodies. A longer closed-finger hold produced a larger overlap and was
-correctly stopped; the reference approach first opens the gripper halfway.
+correctly stopped; the reference approach uses 25% opening (44.5 mm commanded).
 Provider models, host stage evaluators, recording and CLI registration remain
 implementation work before agent skill runs.
 
@@ -231,14 +300,23 @@ Its privileged geometry access is for reference-controller development, not an a
 policy. Run it with the same environment settings as the motion checks. It returns
 success only after measured withdrawal of at least 8 cm and sustained unlock.
 
-Fresh v3 development reached the standoff reliably in nominal diagnostic attempts.
-A straight approach hit the door with a finger; rolling the gripper 90 degrees and
-moving 3 cm farther outside the edge cleared that obstruction. One push rotated the
-passive latch to 0.966 rad (55.3 degrees) before a contact guard stopped it. This is
-partial progress: the 80-degree unlock and post-withdrawal condition remain unverified.
-The diagnostic exposes `--strategy fixed_arc` (the default and best measured partial
-result), `--strategy feedback`, and `--strategy angled`. The feedback experiment
-reached about 30 degrees before the housing contacted the latch; the angled approach
-stopped on finger-to-door contact. These strategies remain development experiments,
-not accepted task policies. Door opening and wrench pickup have not yet been developed.
-Diagnostic logs are under `outputs/disassembly-reference/`.
+The default `two_push` strategy presses the upper lever partway, retracts to
+clear the housing, then lifts the opposite end from below. The second stroke
+uses an offset of 39 mm toward the robot and 43 mm outside the door edge
+relative to the initial pivot. The gripper stays at 25% opening. The controller
+uses simulator geometry and latch angle directly. The earlier `fixed_arc`,
+`feedback` and `angled` experiments remain available for comparison.
+
+To record the close-up at 20 fps, install ffmpeg with libx264 and run
+
+```bash
+MUJOCO_GL=egl .venv-disassembly/bin/python examples/disassembly/latch_reference.py --video latch.mp4
+```
+
+The MP4 destination is overwritten. The final JSON reports the minimum angle
+over 20 hold ticks and the final angle in degrees. Exit code 1 indicates a
+failed attempt. Door opening and wrench pickup remain separate stages.
+
+Two completed nominal v3 runs (seed 1, with and without video) each held
+81.38° for one second after at least 8 cm of withdrawal. A separate attempt
+terminated before reporting a result. Randomized starts remain untested.
