@@ -64,10 +64,20 @@ class DisassemblyAdapter:
         spec = mujoco.MjSpec.from_file(str(path))
         if self.init_mode == "seeded":
             # Translate the fixture and free tool equally in the pedestal XY plane.
-            offset = np.random.default_rng(seed).uniform(-.020, .020, 2)
+            rng = np.random.default_rng(seed)
+            offset = rng.uniform(-.020, .020, 2)
+            cabinet_xy = rng.uniform(-.010, .010, 2)
+            # These are separate world children in v3. Keep the catch, hinge,
+            # interior and door stop aligned without moving the robot or room.
+            for name in ("cabinet", "printer_module", "bin", "interior_fixed", "door",
+                         "sensor_module", "door_stop", "machine_rear_frame"):
+                spec.body(name).pos[:2] += cabinet_xy
             spec.body("tool_holder").pos[:2] += offset
             spec.worldbody.add_camera(name="fixture", pos=[1.525, .321, 1.38], fovy=28)
-            metadata = replace(metadata, camera_names=(*metadata.camera_names, "fixture"))
+            # Fixed side view along -Y with world +Z up.
+            spec.worldbody.add_camera(name="latch", pos=[.247, .813, 1.24],
+                                      quat=[0, 0, 2**-.5, 2**-.5], fovy=18)
+            metadata = replace(metadata, camera_names=(*metadata.camera_names, "fixture", "latch"))
         # Remove inspection servos entirely: a zero target would still hold
         # the latch/door. Preserve full-scene module constraints and CAD bodies.
         for actuator in list(spec.actuators):
@@ -80,6 +90,7 @@ class DisassemblyAdapter:
         self.data = mujoco.MjData(self.model)
         mujoco.mj_resetDataKeyframe(self.model, self.data, self.model.key("closed_locked").id)
         if self.init_mode == "seeded":
+            self.data.joint("module_free").qpos[:2] += cabinet_xy
             self.data.joint("socket_tool_freejoint").qpos[:2] += offset
         self.data.eq_active[self.model.equality("wrench_ideal_grasp").id] = 0
         self._qadr = np.array([self.model.joint(n).qposadr[0] for n in JOINT_NAMES])

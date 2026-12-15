@@ -46,14 +46,26 @@ control ticks (71.7 simulated seconds). Both `program_ok` and `task_success`
 were true. Each camera recorded 1,435 frames including reset. The fixed
 cameras can be occluded, so use the host verdict to check completion.
 
-### Seeded wrench placement and depth guidance
+### Seeded cabinet and wrench placement with depth guidance
 
 Append `--init-mode seeded --seed 3` to the run command above, replacing
 `--seed 1`. The default `saved` mode retains the original scene. In seeded
 mode the holder and seated wrench move together by independent, uniform
-offsets of up to 20 mm along each pedestal axis. The latch, door, arm and
-camera calibration remain fixed. The adapter accepts the same mode through
+offsets of up to 20 mm along each pedestal axis. The cabinet assembly
+moves independently by up to 10 mm along each horizontal axis. Its hinge,
+catch, door stop and attached module move with it. The arm and camera
+calibration remain fixed. The adapter accepts the same mode through
 `DisassemblyAdapter(init_mode="seeded")`.
+
+Before approaching, the policy measures the rectangular latch face in
+the fixed side camera (`latch`). Depth gives the displacement along Y and
+the face centroid gives X. Its principal axis gives the lever angle. The
+policy translates the push waypoints and uses smaller advances on the first
+stroke in seeded scenes. After withdrawal it requests another frame. The
+door sweep uses the updated centre and proceeds only when the measured
+angle reaches 80°. The host independently checks the physical joint and
+withdrawal. Cabinet yaw, height and the latch-to-hinge distance are fixed.
+The sweep is open loop after this second measurement.
 
 After releasing the door the policy requests a fresh `fixture` RGB-D
 observation. This additional downward camera is fixed 502 mm above the
@@ -66,11 +78,14 @@ ambiguous detections instead of defaulting to a blind grasp. Use the
 least six pixels. It does not estimate orientation or track the tool during
 the lift.
 
-Development runs for seeds 1, 2 and 3 passed the full chain. These tests
+Development runs for seeds 1 through 5 passed the full chain. The side
+camera measured latch angles from 82.07° to 84.02° after withdrawal.
+A shorter first arc avoided a force stop, and one extra 50 ms lift tick
+helped the latch clear the catch. Guard thresholds were unchanged. These tests
 rendered fresh observations on explicit requests, including the pre-grasp
 measurement, and cached camera images on intermediate control ticks. The
-installed CLI renders every tick. The three seeds are exploratory results,
-not a held-out reliability estimate.
+installed CLI renders every tick. These five seeds were used for tuning.
+They do not establish held-out reliability.
 
 ## Reference controller history, 2026-12-14
 
@@ -389,7 +404,7 @@ finally:
 
 Each step advances 50 ms. Gripper commands are normalized: 0 requests 35 mm,
 1 requests 73 mm; an omitted command preserves the previous target. All three task
-identities start closed and locked. Only seeded mode varies the fixture placement. Use `adapter.check_success()` on the host for the current result. Inspection actuators are removed, the ideal wrench grasp
+identities start closed and locked. Only seeded mode varies the cabinet and fixture placement. Use `adapter.check_success()` on the host for the current result. Inspection actuators are removed, the ideal wrench grasp
 is disabled, and the full-scene PCB attachment constraints are retained. Trajectory execution now validates joint names, timing, start state, joint limits,
 and a maximum target increment of 0.05 rad per tick. It monitors cancellation before
 each physics substep, limits servo tracking error to 0.15 rad, checks forbidden

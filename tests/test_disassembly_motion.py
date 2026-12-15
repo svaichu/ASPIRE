@@ -22,7 +22,7 @@ class DisassemblyMotionTests(unittest.TestCase):
         return Trajectory(np.asarray(points), .05, self.state.joint_names["primary"],
                           "integration-test", False, self.state, embodiment="disassembly")
 
-    def test_seeded_fixture_depth_localization(self):
+    def test_seeded_fixture_and_latch_depth_localization(self):
         import ast
         from pathlib import Path
 
@@ -34,11 +34,12 @@ class DisassemblyMotionTests(unittest.TestCase):
         # runtime without commanding the robot or exposing the evaluator.
         path = Path(__file__).resolve().parents[1] / "examples/disassembly/program.py"
         tree = ast.parse(path.read_text())
-        measure = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
-                       and node.name == "measure_fixture_offset")
-        source = "import math\n" + ast.unparse(measure) + (
-            '\nresult = measure_fixture_offset(get_observation("fixture").cameras["fixture"])'
-        )
+        functions = [ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in {"measure_fixture_offset", "measure_latch"}]
+        source = "\n".join(["import math", *functions,
+                            "views = get_observation().cameras",
+                            'result = (measure_fixture_offset(views["fixture"]), '
+                            'measure_latch(views["latch"]))'])
         adapter = DisassemblyAdapter(init_mode="seeded", camera_width=320, camera_height=192)
         self.addCleanup(adapter.close)
         positions = []
@@ -47,11 +48,19 @@ class DisassemblyMotionTests(unittest.TestCase):
             holder = adapter.data.body("tool_holder").xpos[:2].copy()
             wrench = adapter.data.body("ks_tools_10mm_extension").xpos[:2]
             np.testing.assert_allclose(wrench, holder, atol=1e-8)
-            positions.append(holder)
+            cabinet = adapter.data.body("cabinet").xpos[:2].copy()
+            positions.append(np.r_[holder, cabinet])
+            np.testing.assert_allclose(adapter.data.body("door").xpos[:2],
+                                       cabinet + [.327, -.371], atol=1e-8)
+            np.testing.assert_allclose(adapter.data.body("sensor_module").xpos[:2],
+                                       cabinet + [.323, -.061], atol=1e-8)
             tools = CapApi(adapter).register_tools(ToolRegistry())
             result = ProgramExecutor(tools).execute_program(source)
             self.assertTrue(result.ok, result.error)
-            np.testing.assert_allclose(result.result, holder - [1.525, .321], atol=.0005)
+            fixture_xy, latch = result.result
+            np.testing.assert_allclose(fixture_xy, holder - [1.525, .321], atol=.0005)
+            np.testing.assert_allclose(latch[:2], cabinet, atol=.0005)
+            self.assertLess(latch[2], 1.)
         np.testing.assert_array_equal(positions[0], positions[2])
         self.assertGreater(np.linalg.norm(positions[0] - positions[1]), .01)
 
