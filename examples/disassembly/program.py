@@ -84,9 +84,33 @@ def open_door():
         command(q)
 
 
+def measure_fixture_offset(camera):
+    # Fixed downward camera, centred on the nominal fixture. Its image axes
+    # point along world +X and -Y. Isolate the drive collar by height.
+    depth = camera.depth_m
+    k = camera.intrinsics
+    rows, cols = ((depth > .495) & (depth < .510)).nonzero()
+    metres_per_pixel = .502 / k[0, 0]
+    diameter = .018 / metres_per_pixel
+    area = math.pi * (diameter/2)**2
+    if diameter < 6 or not .65*area <= len(rows) <= 1.35*area:
+        raise ValueError("Wrench collar missing, occluded or too small")
+    if max(max(rows)-min(rows), max(cols)-min(cols)) > 1.3*diameter:
+        raise ValueError("Ambiguous collar depth mask")
+    dx = (sum(float(v) for v in cols)/len(cols)+.5-k[0, 2])*metres_per_pixel
+    dy = (k[1, 2]-sum(float(v) for v in rows)/len(rows)-.5)*metres_per_pixel
+    if max(abs(dx), abs(dy)) > .022:
+        raise ValueError("Wrench outside calibrated pickup region")
+    return float(dx), float(dy)
+
+
 def pick():
     q = get_robot_state().joint_positions["primary"]
-    start = [1.626, .321, .837]
+    dx, dy = 0., 0.
+    if get_task_context().metadata["init_mode"] == "seeded":
+        dx, dy = measure_fixture_offset(get_observation("fixture").cameras["fixture"])
+        print("Measured fixture offset (m)", dx, dy)
+    start = [1.626+dx, .321+dy, .837]
     goal = solve(start, q, wrench=True)
     for i in range(150):
         command(blend(q, goal, i/149), .25+.6*i/149)
@@ -95,7 +119,7 @@ def pick():
     for x, z, width, count in [(1.516, .837, .85, 78), (1.516, .837, .285, 28),
                                (1.516, .957, .285, 90), (1.576, .957, .285, 45),
                                (1.576, .957, .285, 20)]:
-        end = [x, .321, z]
+        end = [x+dx, .321+dy, z]
         for i in range(count):
             u = i/(count-1)
             q = solve(blend(start, end, u), q, wrench=True)

@@ -22,6 +22,39 @@ class DisassemblyMotionTests(unittest.TestCase):
         return Trajectory(np.asarray(points), .05, self.state.joint_names["primary"],
                           "integration-test", False, self.state, embodiment="disassembly")
 
+    def test_seeded_fixture_depth_localization(self):
+        import ast
+        from pathlib import Path
+
+        from cap_harness.api import CapApi
+        from cap_harness.registry import ToolRegistry
+        from cap_harness.runtime import ProgramExecutor
+
+        # Execute the example's perception function in the public program
+        # runtime without commanding the robot or exposing the evaluator.
+        path = Path(__file__).resolve().parents[1] / "examples/disassembly/program.py"
+        tree = ast.parse(path.read_text())
+        measure = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                       and node.name == "measure_fixture_offset")
+        source = "import math\n" + ast.unparse(measure) + (
+            '\nresult = measure_fixture_offset(get_observation("fixture").cameras["fixture"])'
+        )
+        adapter = DisassemblyAdapter(init_mode="seeded", camera_width=320, camera_height=192)
+        self.addCleanup(adapter.close)
+        positions = []
+        for seed in (1, 3, 1):
+            adapter.reset("wrench_pick", seed)
+            holder = adapter.data.body("tool_holder").xpos[:2].copy()
+            wrench = adapter.data.body("ks_tools_10mm_extension").xpos[:2]
+            np.testing.assert_allclose(wrench, holder, atol=1e-8)
+            positions.append(holder)
+            tools = CapApi(adapter).register_tools(ToolRegistry())
+            result = ProgramExecutor(tools).execute_program(source)
+            self.assertTrue(result.ok, result.error)
+            np.testing.assert_allclose(result.result, holder - [1.525, .321], atol=.0005)
+        np.testing.assert_array_equal(positions[0], positions[2])
+        self.assertGreater(np.linalg.norm(positions[0] - positions[1]), .01)
+
     def test_ur20_composed_planning_is_nonmutating(self):
         from cap_harness.api import CapApi
         from cap_harness.contracts import MotionStrategy, Pose

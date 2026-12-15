@@ -33,8 +33,7 @@ holder clearance and retained support.
 
 The [public example](../examples/disassembly/program.py) uses fixed nominal
 world waypoints and public joint feedback. It computes TCP poses from the
-22.5 mm fingertip offset. It has no access to native scene state and does
-not localize objects from images. The local `ur20` provider solves framed
+22.5 mm fingertip offset. It has no access to native scene state. The saved scene uses fixed pickup coordinates. The local `ur20` provider solves framed
 TCP poses in `ur20_base` or `world` with bounded least squares on the compiled
 model. It checks discrete joint samples against the current simulator
 geometry for the free-space approach. Contact strokes use guarded `step`
@@ -46,6 +45,32 @@ The recorded nominal seed 1 run with the local planner completed in 1,434
 control ticks (71.7 simulated seconds). Both `program_ok` and `task_success`
 were true. Each camera recorded 1,435 frames including reset. The fixed
 cameras can be occluded, so use the host verdict to check completion.
+
+### Seeded wrench placement and depth guidance
+
+Append `--init-mode seeded --seed 3` to the run command above, replacing
+`--seed 1`. The default `saved` mode retains the original scene. In seeded
+mode the holder and seated wrench move together by independent, uniform
+offsets of up to 20 mm along each pedestal axis. The latch, door, arm and
+camera calibration remain fixed. The adapter accepts the same mode through
+`DisassemblyAdapter(init_mode="seeded")`.
+
+After releasing the door the policy requests a fresh `fixture` RGB-D
+observation. This additional downward camera is fixed 502 mm above the
+nominal drive collar. The policy selects the collar by depth, checks its
+apparent size and span, and converts the pixel centroid to a world XY
+offset with the camera intrinsics and known mounting orientation. It shifts
+the approach, grasp, lift and retreat together. It rejects missing or
+ambiguous detections instead of defaulting to a blind grasp. Use the
+320 × 192 resolution above. The policy requires a collar diameter of at
+least six pixels. It does not estimate orientation or track the tool during
+the lift.
+
+Development runs for seeds 1, 2 and 3 passed the full chain. These tests
+rendered fresh observations on explicit requests, including the pre-grasp
+measurement, and cached camera images on intermediate control ticks. The
+installed CLI renders every tick. The three seeds are exploratory results,
+not a held-out reliability estimate.
 
 ## Reference controller history, 2026-12-14
 
@@ -161,7 +186,7 @@ The reference checks the following at 20 Hz during retreat and a one-second hold
 Two nominal seed 1 runs (with and without video) each measured 113.72 mm lift, 60.46 mm retreat and 0.71 mm
 maximum relative drift (rounded up). The development runner reused initial
 RGB-D frames while stepping live physics. This host-side reference uses
-simulator geometry. Randomized scenes and an agent policy remain untested.
+simulator geometry. The diagnostic uses the saved scene.
 The public program above runs separately from this diagnostic. Sensor
 removal remains deferred.
 
@@ -364,8 +389,7 @@ finally:
 
 Each step advances 50 ms. Gripper commands are normalized: 0 requests 35 mm,
 1 requests 73 mm; an omitted command preserves the previous target. All three task
-identities currently reset to the same closed, locked nominal scene, without domain
-randomization. The seed is recorded for future randomization. Use `adapter.check_success()` on the host for the current result. Inspection actuators are removed, the ideal wrench grasp
+identities start closed and locked. Only seeded mode varies the fixture placement. Use `adapter.check_success()` on the host for the current result. Inspection actuators are removed, the ideal wrench grasp
 is disabled, and the full-scene PCB attachment constraints are retained. Trajectory execution now validates joint names, timing, start state, joint limits,
 and a maximum target increment of 0.05 rad per tick. It monitors cancellation before
 each physics substep, limits servo tracking error to 0.15 rad, checks forbidden

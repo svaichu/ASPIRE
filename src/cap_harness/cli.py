@@ -188,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "LIBERO-Pro initial-state selection: 'saved' restores saved state "
             "(seed-1) %% N; 'seeded' seeds procedural placement randomization "
-            "so every integer seed is a distinct scene"
+            "for LIBERO-Pro. For disassembly, seeded varies the wrench fixture location."
         ),
     )
     run.set_defaults(handler=_run_command)

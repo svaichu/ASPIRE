@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from threading import Event
 from pathlib import Path
 import numpy as np
@@ -27,7 +28,10 @@ class DisassemblyAdapter:
     gripper_holds_intermediate = True
 
     def __init__(self, *, root=None, registry=None, camera_width=320,
-                 camera_height=180, horizon=3000, run_observer=None):
+                 camera_height=180, horizon=3000, run_observer=None, init_mode="saved"):
+        if init_mode not in ("saved", "seeded"):
+            raise ValueError("Expected saved or seeded init_mode")
+        self.init_mode = init_mode
         self._run_observer = run_observer
         self.root = Path(root or os.environ.get(
             "CAP_HARNESS_DISASSEMBLY_ROOT", "~/disassembly-env")).expanduser().resolve()
@@ -58,6 +62,12 @@ class DisassemblyAdapter:
         self.close()
         path = self.root / "scenes/tomra_pfand_machine_v3.xml"
         spec = mujoco.MjSpec.from_file(str(path))
+        if self.init_mode == "seeded":
+            # Translate the fixture and free tool equally in the pedestal XY plane.
+            offset = np.random.default_rng(seed).uniform(-.020, .020, 2)
+            spec.body("tool_holder").pos[:2] += offset
+            spec.worldbody.add_camera(name="fixture", pos=[1.525, .321, 1.38], fovy=28)
+            metadata = replace(metadata, camera_names=(*metadata.camera_names, "fixture"))
         # Remove inspection servos entirely: a zero target would still hold
         # the latch/door. Preserve full-scene module constraints and CAD bodies.
         for actuator in list(spec.actuators):
@@ -69,6 +79,8 @@ class DisassemblyAdapter:
         self.model = spec.compile()
         self.data = mujoco.MjData(self.model)
         mujoco.mj_resetDataKeyframe(self.model, self.data, self.model.key("closed_locked").id)
+        if self.init_mode == "seeded":
+            self.data.joint("socket_tool_freejoint").qpos[:2] += offset
         self.data.eq_active[self.model.equality("wrench_ideal_grasp").id] = 0
         self._qadr = np.array([self.model.joint(n).qposadr[0] for n in JOINT_NAMES])
         self._vadr = np.array([self.model.joint(n).dofadr[0] for n in JOINT_NAMES])
@@ -90,8 +102,7 @@ class DisassemblyAdapter:
         self.metadata = metadata
         self._context = TaskContext(metadata.suite_name, 0, metadata.task_name,
                                     metadata.language, "disassembly",
-                                    {"scene_version": "v3", "seed": seed})
-        # Nominal resets are deterministic. No unvalidated randomization yet.
+                                    {"scene_version": "v3", "seed": seed, "init_mode": self.init_mode})
         self.data.ctrl[self._act] = self.data.qpos[self._qadr]
         mujoco.mj_forward(self.model, self.data)
         from .evaluator import StageEvaluator

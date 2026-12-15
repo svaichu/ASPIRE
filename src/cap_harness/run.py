@@ -87,8 +87,8 @@ def run_program(
         raise ValueError("benchmark must be behavior, disassembly, libero-pro, robosuite, or yam_real")
     if init_mode not in {"saved", "seeded"}:
         raise ValueError("init_mode must be 'saved' or 'seeded'")
-    if init_mode != "saved" and benchmark != "libero-pro":
-        raise ValueError("init_mode 'seeded' is only supported for the libero-pro benchmark")
+    if init_mode != "saved" and benchmark not in {"libero-pro", "disassembly"}:
+        raise ValueError("init_mode 'seeded' is only supported for libero-pro and disassembly")
     if seed < 0:
         raise ValueError("seed must be non-negative")
     if max_steps is not None and max_steps <= 0:
@@ -256,7 +256,7 @@ def run_program(
                 "camera_height": camera_height,
                 "horizon": max_steps,
             }
-            if benchmark == "libero-pro":
+            if benchmark in {"libero-pro", "disassembly"}:
                 adapter_kwargs["init_mode"] = init_mode
             if benchmark == "yam_real":
                 from .yam_real.station import build_real_station
