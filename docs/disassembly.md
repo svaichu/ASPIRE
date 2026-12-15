@@ -56,8 +56,7 @@ moves independently by up to 10 mm along each horizontal axis and rotates
 uniformly within ±15° around its vertical axis. Use `--yaw-limit-deg 7.5`
 to sample from −7.5° to +7.5° instead. The accepted half-range is 0–15°.
 Zero keeps translation randomization while fixing yaw. Saved mode is
-unchanged. Its hinge,
-catch, door stop and attached module move with it. The arm and camera
+unchanged. The hinge, catch, door stop and attached module move with the cabinet. The arm and camera
 calibration remain fixed. The adapter accepts the same mode through
 `DisassemblyAdapter(init_mode="seeded", yaw_limit_deg=15)`.
 
@@ -66,11 +65,23 @@ camera (`latch`). It estimates the initial yaw from the overhead door edge,
 then isolates the knob in cabinet coordinates. It fits the knob face in metric depth to estimate cabinet
 yaw and uses the principal axis of the rectangular face to estimate lever
 rotation. It transforms both the fingertip targets and tool orientation.
-After withdrawal it checks that the pivot and yaw stayed consistent and
-the measured lever angle reached 80°. The host independently checks joint
+After the first push it withdraws for another side view. For positive
+yaw it starts the first stroke 4 mm farther inward and uses a longer arc.
+The observed rotation selects the lower contact point, 31, 34 or 38 mm
+from the pivot. The program rejects angles outside the calibrated lift
+range of 25° to less than 80°. It also stops on an unexpected shift of the
+pivot or face orientation.
+
+After the lift and withdrawal, a reading below 80° permits one adjusted
+lift only if the previous stroke gained at least 3°. A failed action or
+contact guard stops execution immediately. This is intermittent visual
+feedback. The policy does not regulate force within a stroke.
+The host independently checks joint
 rotation and withdrawal. Cabinet height and latch-to-hinge distance are fixed.
 
-During the pull the policy requests four depth frames from the fixed
+For yaw above 0.10 rad the policy hooks the bezel 280 mm below the
+pivot and delays the wrist turn until insertion. This avoids an unreachable
+approach observed near +15°. During the pull the policy requests four depth frames from the fixed
 overhead `sweep` camera at 46-tick intervals. It fits a line to the top edge
 of the panel, subtracts cabinet yaw and adjusts the next pull angle by up
 to 0.005 rad. Missing or ambiguous edges and tracking errors over 0.055 rad
@@ -90,6 +101,39 @@ least six pixels. It does not estimate orientation or track the tool during
 the lift.
 
 ### Evaluation
+
+#### Adaptive latch evaluation at ±15°
+
+The [50 trial records](../examples/disassembly/adaptive-50.jsonl) cover
+previously unused seeds 1001–1050, with one frozen policy and on-demand
+rendering. Each row includes the policy SHA-256 and the first control ticks
+at which the host witnessed sustained unlock and open-door release.
+The final result requires both program completion and host success.
+
+| Cabinet yaw | Trials | Unlocked | Door open | Wrench retained |
+|---|---:|---:|---:|---:|
+| −15° to <−10° | 6 | 6 | 6 | 6 |
+| −10° to <−5° | 9 | 9 | 9 | 9 |
+| −5° to <0° | 5 | 2 | 2 | 2 |
+| 0° to <5° | 13 | 6 | 6 | 6 |
+| 5° to <10° | 10 | 6 | 6 | 6 |
+| 10° to 15° | 7 | 4 | 4 | 4 |
+| **Total** | **50** | **33** | **33** | **33** |
+
+All 17 failures were contact guard stops during latch manipulation.
+None of these trials reached the optional retry. Guard stops are terminal.
+The yaw groups are small and uneven. Earlier evaluations used different
+scenes and cannot establish the effect of this change by comparison.
+
+Reproduce the run from the repository root using Bash. The evaluator
+returns a nonzero exit code if any trial fails.
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 .venv-disassembly/bin/python \
+  examples/disassembly/evaluate.py --on-demand {1001..1050} > adaptive-50.jsonl
+```
+
+#### Historical ±15° fixed-stroke trials (commit `3c521dd`)
 
 The wider range changes scene generation and perception. In five
 on-demand development trials at the ±15° setting, seeds 115 and 5

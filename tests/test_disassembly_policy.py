@@ -1,0 +1,71 @@
+"""Exercise the example's latch decisions without a simulator or native state."""
+import ast
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+
+@pytest.fixture
+def controller():
+    source = Path(__file__).resolve().parents[1] / "examples/disassembly/program.py"
+    functions = [node for node in ast.parse(source.read_text()).body
+                 if isinstance(node, ast.FunctionDef) and node.name in
+                 {"unlock", "lift_settings", "blend", "cabinet_point"}]
+    import math
+    state = SimpleNamespace(joint_positions={"primary": [0.] * 6})
+    points = []
+    namespace = dict(
+        math=math,
+        get_robot_state=lambda: state,
+        solve=lambda tip, q, heading: q,
+        plan_motion=lambda q: SimpleNamespace(ok=True, trajectory=q),
+        execute_trajectory=lambda path: SimpleNamespace(ok=True),
+        command=lambda q: q,
+        follow=lambda point, q, *pose: points.append(point) or q,
+    )
+    exec(compile(ast.Module(body=functions, type_ignores=[]), str(source), "exec"), namespace)
+    return namespace, points
+
+
+def test_measured_angle_changes_lift(controller):
+    policy, points = controller
+    offsets = []
+    for angle in (29, 35, 43):
+        points.clear()
+        readings = iter((angle, 84))
+        policy["read_progress"] = lambda *args: next(readings)
+        policy["unlock"](0, 0, .2, True)
+        offsets.append(min(x for x, y, z in points if z == 1.16))
+    assert offsets[0] < offsets[1] < offsets[2]
+
+
+@pytest.mark.parametrize("angles", [(35, 36), (35, 65, 74), (20,)])
+def test_stop_on_stall_exhausted_retry_or_missing_engagement(controller, angles):
+    policy, _ = controller
+    readings = iter(angles)
+    policy["read_progress"] = lambda *args: next(readings)
+    with pytest.raises(ValueError, match=r"Latch|Lever"):
+        policy["unlock"](0, 0, -.15, True)
+
+
+def test_retry_after_progress(controller):
+    policy, _ = controller
+    readings = iter((35, 70, 84))
+    policy["read_progress"] = lambda *args: next(readings)
+    policy["unlock"](0, 0, -.15, True)
+    assert list(readings) == []
+
+
+def test_no_retry_on_guard_stop(controller):
+    policy, _ = controller
+    calls = []
+
+    def stop(*args):
+        calls.append(args)
+        raise ValueError("safety_interlock")
+
+    policy["follow"] = stop
+    with pytest.raises(ValueError, match="safety_interlock"):
+        policy["unlock"](0, 0, .2, True)
+    assert len(calls) == 1

@@ -101,18 +101,46 @@ def measure_latch(camera, approximate_yaw):
     return dx, dy, math.degrees(angle), heading
 
 
+def read_progress(dx, dy, heading):
+    x, y, angle, yaw = measure_latch(get_observation("latch").cameras["latch"], heading)
+    print("Measured latch angle (deg)", angle)
+    if math.hypot(x-dx, y-dy) > .005 or abs(heading-yaw) > .01:
+        raise ValueError("Unexpected door motion during unlock")
+    return angle
+
+
+def lift_settings(angle, inward, attempt):
+    # Move the pickup point outward as the lower end swings away from
+    # vertical. Use a bounded second stroke only after observed progress.
+    if angle < 25 or angle >= 80:
+        raise ValueError("Lever outside calibrated lift range")
+    if attempt:
+        return .286, .408, 63
+    if angle < 32:
+        x = .278
+    elif angle < 38:
+        x = .281
+    else:
+        x = .285
+    return x, .408 if inward else .414, 62
+
+
 def unlock(dx, dy, heading, seeded):
+    # On positive yaw the loaded fingers deflect away from the knob.
+    # Start 4 mm farther inward and follow the upper end for longer.
+    inward = seeded and heading > 0
+    upper_y = .417 if inward else .421
     q = get_robot_state().joint_positions["primary"]
     for i in range(10):
         command(q)
     state = get_robot_state()
     q = state.joint_positions["primary"]
-    goal = solve(cabinet_point([.347, .421, 1.28], dx, dy, heading), q, heading)
+    goal = solve(cabinet_point([.347, upper_y, 1.28], dx, dy, heading), q, heading)
     plan = plan_motion(goal)
     if seeded and not plan.ok:
         # A rotated door can intersect the direct joint interpolation.
         # Move to a checked standoff first and replan from measured joints.
-        standoff = solve(cabinet_point([.47, .421, 1.28], dx, dy, heading), q, heading)
+        standoff = solve(cabinet_point([.47, upper_y, 1.28], dx, dy, heading), q, heading)
         approach = plan_motion(standoff)
         if not approach.ok:
             raise ValueError(str(approach.error))
@@ -130,22 +158,41 @@ def unlock(dx, dy, heading, seeded):
     # timing when the cabinet moves. Preserve the saved-scene trajectory.
     samples = 2 if seeded else 1
     for i in range(45*samples):
-        q = follow([.347-.085*i/(45*samples-1), .421, 1.28], q, dx, dy, heading)
-    for i in range(26 if seeded else 18):
+        q = follow([.347-.085*i/(45*samples-1), upper_y, 1.28], q, dx, dy, heading)
+    arc_count = 31 if inward else 22
+    for i in range(arc_count if seeded else 18):
         angle = math.pi*i/(128*samples)
-        tip = [.262-.045*math.sin(angle), .421, 1.24+.04*math.cos(angle)]
+        tip = [.262-.045*math.sin(angle), upper_y, 1.24+.04*math.cos(angle)]
         q = follow(tip, q, dx, dy, heading)
-    # Stop partway through the final lift. One extra tick in seeded
-    # scenes clears the catch after the shorter first arc.
-    for end, count in [([.347, .421, 1.275], 70), ([.347, .414, 1.16], 70),
-                       ([.286, .414, 1.16], 70), ([.286, .414, 1.28], 62 if seeded else 60)]:
-        for i in range(count):
-            q = follow(blend(tip, end, i/69), q, dx, dy, heading)
-        tip = end
-    for i in range(40):
-        q = follow([.28989+.12*i/39, .42005, 1.24866], q, dx, dy, heading)
-    for i in range(20):
-        command(q)
+    # Clear the side camera and unload the handle before measuring travel.
+    clear = [.347, upper_y, 1.275]
+    for i in range(70):
+        q = follow(blend(tip, clear, i/69), q, dx, dy, heading)
+    tip = clear
+    angle = read_progress(dx, dy, heading) if seeded else 0.
+    for attempt in range(2 if seeded else 1):
+        if seeded:
+            lift_x, lift_y, ticks = lift_settings(angle, inward, attempt)
+        else:
+            lift_x, lift_y, ticks = .286, .414, 60
+        for end, count in [([.347, lift_y, 1.16], 70), ([lift_x, lift_y, 1.16], 70),
+                           ([lift_x, lift_y, 1.28], ticks)]:
+            for i in range(count):
+                q = follow(blend(tip, end, i/69), q, dx, dy, heading)
+            tip = end
+        for i in range(40):
+            tip = [.28989+.12*i/39, .42005, 1.24866]
+            q = follow(tip, q, dx, dy, heading)
+        for i in range(20):
+            command(q)
+        if not seeded:
+            return
+        measured = read_progress(dx, dy, heading)
+        if measured >= 80:
+            return
+        if measured < angle+3 or attempt:
+            raise ValueError("Latch did not reach unlock after lift")
+        angle = measured
 
 
 def measure_door(camera, heading):
@@ -173,6 +220,11 @@ def open_door(dx, dy, heading, seeded):
     corners = [[.15855, .04886, .00381, 0, 0], [.15, .18, 0, 0, 0],
                [-.06, .105, -.17, 1.05, 0], [-.06, -.012, -.17, 1.05, 0],
                [-.06, -.012, -.17, 1.05, -.6], [.03, .16, 0, 1.05, -.6]]
+    if heading > .10:
+        # Delay the wrist turn until insertion and hook lower on the bezel.
+        # This keeps the wrist closer to the base at large positive yaw.
+        corners[2:] = [[-.06, .075, -.28, .60, 0], [-.06, -.012, -.28, .86, 0],
+                       [-.06, -.012, -.28, .86, -.6], [.03, .16, 0, .86, -.6]]
     sweep = 0.
     for index in range(5):
         count = 230 if index == 3 else 75
@@ -255,13 +307,6 @@ if seeded:
         raise ValueError("Expected a closed latch")
     print("Latch displacement (m) and cabinet yaw (rad)", dx, dy, heading)
 unlock(dx, dy, heading, seeded)
-if seeded:
-    observed_x, observed_y, angle, observed_heading = measure_latch(get_observation("latch").cameras["latch"], heading)
-    print("Measured latch angle (deg)", angle)
-    if math.hypot(observed_x-dx, observed_y-dy) > .005 or abs(heading-observed_heading) > .01:
-        raise ValueError("Unexpected door motion during unlock")
-    if angle < 80:
-        raise ValueError("Unlock not confirmed by side camera")
 if task in ("door_open", "wrench_pick"):
     open_door(dx, dy, heading, seeded)
 if task == "wrench_pick":
