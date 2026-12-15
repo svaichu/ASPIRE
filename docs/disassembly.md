@@ -133,7 +133,55 @@ the lift.
 
 ### Evaluation
 
-#### Vision-guided withdrawal at ±15°
+#### Frozen policy validation at ±15° (commit `8dbff89`)
+
+The [100 trial records](../examples/disassembly/validation-100.jsonl)
+cover previously unseen seeds 6001–6100 in order. All used the same policy
+SHA-256, MuJoCo 3.11, NVIDIA L4 EGL and on-demand rendering. Development
+batches starting at 4001 and 5001 were stopped during camera and lift
+tuning and excluded before starting this batch. Every final seed counts.
+The 98% observed completion rate exceeds the 95% simulation demo target.
+It does not establish a lower bound on future success or validate hardware.
+
+| Yaw | Trials | Unlock | Open | Pickup |
+|---|---:|---:|---:|---:|
+| −15° to <−10° | 19 | 19 | 19 | 18 |
+| −10° to <−5° | 14 | 14 | 14 | 14 |
+| −5° to <0° | 18 | 18 | 18 | 18 |
+| 0° to <5° | 17 | 17 | 17 | 17 |
+| 5° to <10° | 15 | 15 | 15 | 15 |
+| 10° to 15° | 17 | 17 | 16 | 16 |
+| **Total** | **100** | **100** | **99** | **98** |
+
+All eight trials with a blocked stroke and withdrawal completed the task.
+At −14.41° seed 6013 hit a contact guard during pickup. At +14.66°
+seed 6023 lost contact or stalled while opening the door. Neither was
+retried. Pickup requires both program completion and host success.
+
+Run from the repository root in Bash. The evaluator returns a nonzero
+exit status if any trial fails and writes all results to the file.
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 .venv-disassembly/bin/python \
+  examples/disassembly/evaluate.py --on-demand {6001..6100} > validation-100.jsonl
+```
+
+#### Full-camera verification
+
+The [full-render replays](../examples/disassembly/full-render-replays.jsonl)
+use the same policy as the 100-scene evaluation. Seed 3040 is a development
+case at −2.03° yaw and seed 6011 replays a validation case at +1.12°.
+Both completed the task. All five streams decoded at 320 × 192 and 20 fps
+with one frame for reset plus one per control tick. Seed 3040 produced
+1,749 frames per camera and seed 6011 produced 1,738. The step counts
+and printed visual measurements matched their on-demand counterparts
+exactly. The replays are excluded from the validation denominator.
+
+To record either run, use the command at the top of this page with
+`--init-mode seeded` and replace `--seed 1` with `--seed 3040` or
+`--seed 6011`.
+
+#### Historical vision-guided withdrawal at ±15° (commit `37839ef`)
 
 The [50 fresh trials](../examples/disassembly/recovery-50.jsonl) recorded
 45 sustained unlocks, 43 open doors and 43 completed wrench pickups (86%).
