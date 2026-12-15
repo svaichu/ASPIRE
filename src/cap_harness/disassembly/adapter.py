@@ -19,7 +19,7 @@ class DisassemblyAdapter:
     """One 20 Hz tick per step. Gripper 0=35 mm, 1=73 mm opening.
 
     Provides reset, RGB-D, joint stepping and guarded trajectory execution.
-    Provider and CLI integration remain pending.
+    The local planner uses this episode’s compiled UR20 model.
     """
     BASE_FRAME = "ur20_base"
     embodiment = "disassembly"
@@ -27,7 +27,8 @@ class DisassemblyAdapter:
     gripper_holds_intermediate = True
 
     def __init__(self, *, root=None, registry=None, camera_width=320,
-                 camera_height=180, horizon=3000):
+                 camera_height=180, horizon=3000, run_observer=None):
+        self._run_observer = run_observer
         self.root = Path(root or os.environ.get(
             "CAP_HARNESS_DISASSEMBLY_ROOT", "~/disassembly-env")).expanduser().resolve()
         self.registry = registry or DisassemblyTaskRegistry()
@@ -93,7 +94,15 @@ class DisassemblyAdapter:
         # Nominal resets are deterministic. No unvalidated randomization yet.
         self.data.ctrl[self._act] = self.data.qpos[self._qadr]
         mujoco.mj_forward(self.model, self.data)
-        return self.get_observation()
+        from .evaluator import StageEvaluator
+        self.evaluator = StageEvaluator(self.model, self.data, metadata.task_name)
+        observation = self.get_observation()
+        if self._run_observer is not None:
+            self._run_observer.on_reset(observation, metadata.to_manifest_record())
+        return observation
+
+    def check_success(self):
+        return self.evaluator.success
 
     def _base_from_world(self):
         b = self.data.body("arm_base")
@@ -115,6 +124,15 @@ class DisassemblyAdapter:
                           float(np.clip((width - .035) / .038, 0, 1)), self.BASE_FRAME,
                           joint_names=JOINT_NAMES, timestamp_s=self.current_time_s,
                           embodiment=self.embodiment)
+
+    def get_planning_context(self):
+        from cap_harness.contracts import RobotPlanningContext
+        return RobotPlanningContext(
+            embodiment=self.embodiment, model="ur20_2fg7",
+            joint_names={"primary": JOINT_NAMES},
+            base_transforms={"primary": np.eye(4)},
+            end_effector_links={"primary": "arm_2fg7_tcp"},
+        )
 
     def get_task_context(self):
         self._require_reset()
@@ -145,6 +163,18 @@ class DisassemblyAdapter:
         return Observation(cameras, self.get_robot_state(), self._context, self.current_time_s)
 
     def step(self, action):
+        if self._run_observer is not None:
+            self._run_observer.before_step(action)
+        result = self._step(action)
+        if result.ok:
+            self.evaluator.update()
+        elif result.terminated:
+            self.evaluator.success = False
+        if self._run_observer is not None:
+            self._run_observer.after_step(action, result)
+        return result
+
+    def _step(self, action):
         import mujoco
         self._require_reset()
         if self._terminal:

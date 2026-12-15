@@ -83,8 +83,8 @@ def run_program(
     allow_motion: bool = False,
 ) -> RunOutcome:
     """Run an episode, using its task horizon when max_steps is not supplied."""
-    if benchmark not in {"behavior", "libero-pro", "robosuite", "yam_real"}:
-        raise ValueError("benchmark must be behavior, libero-pro, robosuite, or yam_real")
+    if benchmark not in {"behavior", "disassembly", "libero-pro", "robosuite", "yam_real"}:
+        raise ValueError("benchmark must be behavior, disassembly, libero-pro, robosuite, or yam_real")
     if init_mode not in {"saved", "seeded"}:
         raise ValueError("init_mode must be 'saved' or 'seeded'")
     if init_mode != "saved" and benchmark != "libero-pro":
@@ -113,6 +113,13 @@ def run_program(
         metadata = registry.resolve(suite, task_id)
         adapter_type = BehaviorAdapter
         extension_allowlist = BEHAVIOR_PUBLIC_TOOL_NAMES
+    elif benchmark == "disassembly":
+        from .disassembly import DisassemblyAdapter, DisassemblyTaskRegistry
+
+        registry = DisassemblyTaskRegistry()
+        metadata = registry.resolve(suite, task_id)
+        adapter_type = DisassemblyAdapter
+        extension_allowlist = ()
     elif benchmark == "yam_real":
         from .registry import YAM_REAL_PUBLIC_TOOL_NAMES
         from .yam_real.adapter import YamRealAdapter
@@ -143,6 +150,12 @@ def run_program(
             "ik": ("curobo",),
             "trajectory_planning": ("interpolation", "curobo"),
             "pose_planning": ("curobo-integrated",),
+        }
+    elif benchmark == "disassembly":
+        provider_capabilities = {
+            "ik": ("ur20",),
+            "trajectory_planning": ("interpolation", "ur20"),
+            "pose_planning": ("composed",),
         }
     else:
         provider_capabilities = {
@@ -315,6 +328,20 @@ def run_program(
                     trajectory_planner="curobo",
                     pose_planner="curobo-integrated",
                 ),
+                recorder=recorder,
+            )
+        elif benchmark == "disassembly":
+            from .contracts import MotionStrategy
+            from .disassembly.planner import UR20Planner
+
+            planner = TracedProvider(UR20Planner(adapter), recorder, "ur20")
+
+            api = CapApi(
+                adapter,
+                ik_providers={"ur20": planner},
+                trajectory_planning_providers={"ur20": planner},
+                default_motion_strategy=MotionStrategy(ik_solver="ur20", trajectory_planner="ur20"),
+                default_camera="front",
                 recorder=recorder,
             )
         else:

@@ -7,6 +7,7 @@ class DisassemblyTaskMetadata:
     task_name: str
     language: str
     task_id: int = 0
+    horizon: int = 3000
     family: str = "disassembly"
     camera_names: tuple[str, ...] = ("front", "arm_wrist")
     arms: tuple[str, ...] = ("primary",)

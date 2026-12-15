@@ -9,6 +9,12 @@
       ],
       "client_only": true
     },
+    "disassembly": {
+      "venv": ".venv-disassembly",
+      "extras": ["disassembly"],
+      "external_bootstrap": "scripts/bootstrap_disassembly.sh",
+      "client_only": true
+    },
     "robosuite": {
       "venv": ".venv-robosuite",
       "extras": [

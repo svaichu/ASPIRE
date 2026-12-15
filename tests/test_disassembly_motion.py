@@ -22,6 +22,28 @@ class DisassemblyMotionTests(unittest.TestCase):
         return Trajectory(np.asarray(points), .05, self.state.joint_names["primary"],
                           "integration-test", False, self.state, embodiment="disassembly")
 
+    def test_ur20_composed_planning_is_nonmutating(self):
+        from cap_harness.api import CapApi
+        from cap_harness.contracts import MotionStrategy, Pose
+        from cap_harness.disassembly.planner import UR20Planner
+
+        planner = UR20Planner(self.adapter)
+        api = CapApi(self.adapter, ik_providers={"ur20": planner},
+                     trajectory_planning_providers={"ur20": planner},
+                     default_motion_strategy=MotionStrategy(ik_solver="ur20",
+                                                            trajectory_planner="ur20"))
+        pose = self.state.end_effector_poses["primary"]
+        before = self.adapter.data.qpos.copy()
+        plan = api.plan_motion(pose)
+        self.assertTrue(plan.ok, plan.error)
+        self.assertEqual(plan.trajectory.planner, "ur20")
+        self.assertEqual(plan.trajectory.dt_s, .05)
+        np.testing.assert_allclose(plan.trajectory.joint_positions[-1], self.q, atol=1e-6)
+        bad = api.solve_ik(Pose(pose.position, pose.quaternion_wxyz, "unregistered"))
+        self.assertEqual(bad.error.code, ErrorCode.INVALID_REQUEST)
+        self.assertFalse(api.plan_motion(np.full(6, 99.)).ok)
+        np.testing.assert_array_equal(self.adapter.data.qpos, before)
+
     def test_motion_and_stale_start(self):
         from cap_harness.contracts import ArmCommand, RobotAction
         opened = self.adapter.step(RobotAction({"primary": ArmCommand(

@@ -82,6 +82,9 @@ ASPIRE improves with the underlying model. On 10 LIBERO-Pro tasks, success rises
 
 ## Quick Start
 
+For the UR20 simulation, see [TOMRA disassembly](docs/disassembly.md#run-through-aspire)
+and the [environment setup guide](docs/environments.md).
+
 ### Run with a coding agent
 
 To get started with ASPIRE, launch a coding agent such as Codex or Claude Code and enter the following prompt:

@@ -1,8 +1,55 @@
-# TOMRA disassembly with ASPIRE: v3 plan
+# TOMRA disassembly with ASPIRE (v3)
 
-## Session handoff, 2026-12-14
+## Run through ASPIRE
 
-**Resume with door opening in the full v3 simulation.** The default
+The `disassembly` benchmark runs an agent program in the standard Code-as-Policy
+executor. Use the external v3 simulator (tested at `02c4f69`) and an EGL-capable
+Linux host. From the ASPIRE root, run
+
+```bash
+scripts/bootstrap_disassembly.sh
+export MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1
+export CAP_HARNESS_DISASSEMBLY_ROOT="$HOME/disassembly-env"
+.venv-disassembly/bin/cap-harness run --benchmark disassembly \
+  --suite wrench_pick --task-id 0 --seed 1 \
+  --program examples/disassembly/program.py \
+  --camera-width 320 --camera-height 192 --output-root outputs
+```
+
+The bootstrap installs the extra in isolation because the shared uv configuration
+forces MuJoCo 3.3.0 for other benchmarks. Use the installed entry point directly.
+If `CAP_HARNESS_VENV_ROOT` is set, use the environment under that directory.
+The only task ID is 0. Select `latch_unlock` or `door_open` to stop earlier.
+Each suite starts closed and locked, with a 3,000-tick default budget.
+
+Check both `program_ok` and `task_success` in the printed run directory's
+`outcome.json`. The exit status reports program execution. A program that
+only observes the scene can exit successfully without completing the task.
+The recorder writes `episode/steps.jsonl`, provider and tool traces, and
+`media/videos/{front,arm_wrist}.mp4`. Use `--no-videos` to skip encoding.
+The separate protocol field is unused. The adapter's host evaluator checks
+the ordered physical conditions every 50 ms, including withdrawal, release,
+holder clearance and retained support.
+
+The [public example](../examples/disassembly/program.py) uses fixed nominal
+world waypoints and public joint feedback. It computes TCP poses from the
+22.5 mm fingertip offset. It has no access to native scene state and does
+not localize objects from images. The local `ur20` provider solves framed
+TCP poses in `ur20_base` or `world` with bounded least squares on the compiled
+model. It checks discrete joint samples against the current simulator
+geometry for the free-space approach. Contact strokes use guarded `step`
+calls. This is neither continuous collision checking nor dynamic replanning.
+The program requires no external model servers. PyRoki and cuRobo do not
+have a registered UR20 model here.
+
+The recorded nominal seed 1 run with the local planner completed in 1,434
+control ticks (71.7 simulated seconds). Both `program_ok` and `task_success`
+were true. Each camera recorded 1,435 frames including reset. The fixed
+cameras can be occluded, so use the host verdict to check completion.
+
+## Reference controller history, 2026-12-14
+
+**The nominal reference chain now reaches wrench pickup.** See the [continuous run](#continuous-wrench-pickup) below. The default
 [`two_push` controller](../examples/disassembly/latch_reference.py) passed the
 nominal latch check twice. The external simulator was at `28070bf`.
 
@@ -54,20 +101,69 @@ offset before reusing these waypoints through the public API.
 4. Command 120 mm of withdrawal along world +X. Require at least 80 mm
    measured displacement and 20 consecutive 50 ms hold ticks at or above 80°.
 
-### Next implementation step
+### Door experiment, 2026-12-15
 
-Extract the latch sequence from `main()` into a function accepting a live
-adapter. Reset once with `door_open`, run the latch sequence, then continue
-before `close()`. Resetting between stages relocks the door. The adapter's
-`latch_unlock` contact rules reject finger contact with the door, while
-`door_open` permits it. Keep the existing force and penetration checks.
+Run the continuous diagnostic against disassembly-env `02c4f69` with a
+separate environment. ASPIRE's uv override selects 3.3.0, which lacks
+`MjSpec.delete`. Install outside the project to match the simulator lock.
 
-Measure the moving handle relative to the door hinge and follow the door
-sweep. Verify `door_hinge <= -0.5` rad after disengagement, sustained latch
-unlock and module attachment. Record that continuous run before moving on
-to wrench pickup. The earlier 60 N body pull only tested the mechanism.
-Keep sensor removal deferred. The public harness CLI and UR20 planning
-providers still need integration.
+```bash
+uv venv /tmp/door
+(cd /tmp && uv pip install --python /tmp/door/bin/python mujoco==3.11.0 scipy numpy pyyaml pillow)
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 PYTHONPATH=src /tmp/door/bin/python examples/disassembly/latch_reference.py --door
+```
+
+The diagnostic resets once under `door_open` and continues after the latch
+hold. Append `--video door.mp4` for a tracking view. The first side approach
+was unreachable. At 45° the gripper housing hit the lever during insertion.
+The revised path hooks the rear of the door bezel 170 mm below the handle
+with 1.05 rad tool yaw and 12 mm of nominal overlap at the edge. It sweeps
+the tip and tool orientation around the hinge through −0.6 rad, then retreats.
+
+A continuous seed 1 recording passed with the latch at 81.38° after
+withdrawal and the door at −0.58675 rad after release. The test runner
+reused the first RGB-D frames to reduce rendering cost. Physics, guards,
+joint readings and the tracking video updated live. The checked-in script
+renders fresh RGB-D frames throughout.
+
+The door check requires 20 consecutive 50 ms ticks with no robot contact,
+hinge angle at or below −0.5 rad, latch angle at or above 80°, and an active
+PCB mount weld. The weld flag checks constraint activation only.
+The reference uses privileged geometry and a fixed nominal path. It has no
+visual feedback for randomized starts. Keep sensor removal deferred.
+
+### Continuous wrench pickup
+
+Using the isolated environment above, run from the ASPIRE root with
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 PYTHONPATH=src /tmp/door/bin/python examples/disassembly/latch_reference.py --wrench --video wrench.mp4
+```
+
+This resets once with `wrench_pick`. The door must pass its release check
+before pickup starts. A top-down grasp of the collar slipped or exceeded the
+contact guard. The nominal side approach points tool +Z along world −X and
+closes along world Y. Advance from 101 mm in front of the wrench to 9 mm
+past its axis, 41 mm below the top. Close from 0.85 to 0.285, lift 120 mm,
+then retreat 60 mm along +X. The collar settles onto the fingers during lift.
+
+The reference checks the following at 20 Hz during retreat and a one-second hold.
+
+- Only finger bodies touch the wrench. Both fingers must contribute during
+  the hold, although a single tick can have contact on one side.
+- Lift stays at least 100 mm and the wrench clears the holder. Clearance uses
+  the v3 collision envelope (169 mm from origin and 31 mm holder height).
+- Wrench origin displacement relative to the fingertip stays within 5 mm
+  of its post-lift value. Final horizontal retreat must reach 50 mm.
+- Throughout pickup the door and latch remain past their thresholds, the PCB
+  weld remains active and the ideal grasp remains disabled.
+
+Two nominal seed 1 runs (with and without video) each measured 113.72 mm lift, 60.46 mm retreat and 0.71 mm
+maximum relative drift (rounded up). The development runner reused initial
+RGB-D frames while stepping live physics. This host-side reference uses
+simulator geometry. Randomized scenes and an agent policy remain untested.
+The public program above runs separately from this diagnostic. Sensor
+removal remains deferred.
 
 ## Goal and scope
 
@@ -236,9 +332,7 @@ These are diagnostic results, not acceptance of the new controllers:
 
 ## Immediate implementation order
 
-Reuse the verified nominal latch sequence → door opening →
-wrench pickup → harness adapter and UR20 providers → reference run through ASPIRE →
-skill refinement and held-out chain evaluation. Sensor-module removal stays deferred
+The nominal chain runs through ASPIRE. Remaining work includes skill refinement and held-out chain evaluation. Sensor-module removal stays deferred
 until the first three stages meet the agreed reliability gate.
 
 ## Using the initial adapter directly
@@ -247,8 +341,7 @@ Install ASPIRE with its `disassembly` extra in a supported Python environment
 (Python 3.10–3.12), and configure EGL for headless rendering:
 
 ```bash
-uv venv --python 3.12 .venv-disassembly
-uv pip install --python .venv-disassembly/bin/python -e '.[disassembly]'
+scripts/bootstrap_disassembly.sh
 export MUJOCO_GL=egl
 export CAP_HARNESS_DISASSEMBLY_ROOT="$HOME/disassembly-env"
 ```
@@ -272,8 +365,7 @@ finally:
 Each step advances 50 ms. Gripper commands are normalized: 0 requests 35 mm,
 1 requests 73 mm; an omitted command preserves the previous target. All three task
 identities currently reset to the same closed, locked nominal scene, without domain
-randomization. The seed is recorded for future randomization. No task success is
-claimed by this interface. Inspection actuators are removed, the ideal wrench grasp
+randomization. The seed is recorded for future randomization. Use `adapter.check_success()` on the host for the current result. Inspection actuators are removed, the ideal wrench grasp
 is disabled, and the full-scene PCB attachment constraints are retained. Trajectory execution now validates joint names, timing, start state, joint limits,
 and a maximum target increment of 0.05 rad per tick. It monitors cancellation before
 each physics substep, limits servo tracking error to 0.15 rad, checks forbidden
@@ -284,8 +376,7 @@ Contact monitoring is reactive; a swept-volume planner remains to be integrated.
 Numerical closed-finger overlaps below 1 micrometre are tolerated only between the
 two finger bodies. A longer closed-finger hold produced a larger overlap and was
 correctly stopped; the reference approach uses 25% opening (44.5 mm commanded).
-Provider models, host stage evaluators, recording and CLI registration remain
-implementation work before agent skill runs.
+The native planner, host evaluator and recorder are integrated into `cap-harness run`.
 
 Run the native motion integration checks with:
 
@@ -315,7 +406,7 @@ MUJOCO_GL=egl .venv-disassembly/bin/python examples/disassembly/latch_reference.
 
 The MP4 destination is overwritten. The final JSON reports the minimum angle
 over 20 hold ticks and the final angle in degrees. Exit code 1 indicates a
-failed attempt. Door opening and wrench pickup remain separate stages.
+failed attempt. Use `--door` to continue through opening or `--wrench` for all three stages.
 
 Two completed nominal v3 runs (seed 1, with and without video) each held
 81.38° for one second after at least 8 cm of withdrawal. A separate attempt
