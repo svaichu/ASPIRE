@@ -11,7 +11,7 @@ def controller():
     source = Path(__file__).resolve().parents[1] / "examples/disassembly/program.py"
     functions = [node for node in ast.parse(source.read_text()).body
                  if isinstance(node, ast.FunctionDef) and node.name in
-                 {"unlock", "lift_settings", "blend", "cabinet_point"}]
+                 {"unlock", "withdraw", "lift_settings", "blend", "cabinet_point"}]
     import math
     state = SimpleNamespace(joint_positions={"primary": [0.] * 6})
     points = []
@@ -69,3 +69,35 @@ def test_no_retry_on_guard_stop(controller):
     with pytest.raises(ValueError, match="safety_interlock"):
         policy["unlock"](0, 0, .2, True)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("blocked_tick, readings", [(110, [35, 85]), (350, [35, 65, 85])])
+def test_blocked_preview_withdraws_before_remeasurement(controller, blocked_tick, readings):
+    policy, points = controller
+    observations = []
+
+    def follow(point, q, *pose):
+        points.append(point)
+        return None if len(points) in (blocked_tick, blocked_tick + 1) else q
+
+    def measure(*args):
+        observations.append(points[-1])
+        return readings[len(observations)-1]
+
+    policy.update(follow=follow, read_progress=measure)
+    policy["unlock"](0, 0, .2, True)
+    assert len(observations) == len(readings)
+    assert observations[-2][:2] == pytest.approx([.41, .425])
+
+
+def test_no_unchecked_motion_when_withdrawal_is_blocked(controller):
+    policy, points = controller
+
+    def follow(point, q, *pose):
+        points.append(point)
+        return None if len(points) >= 110 else q
+
+    policy["follow"] = follow
+    with pytest.raises(ValueError, match="No safe latch withdrawal"):
+        policy["unlock"](0, 0, .2, True)
+    assert len(points) == 116

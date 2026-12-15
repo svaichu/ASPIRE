@@ -43,7 +43,7 @@ def follow(tip, q, dx, dy, heading, yaw=0, preview=False):
     if preview:
         target = disassembly.plan_contact_step(target)
         if target is None:
-            raise ValueError("No safe latch step")
+            return None
     return command(target)
 
 
@@ -130,6 +130,26 @@ def lift_settings(angle, inward, attempt):
     return x, .408 if inward else .414, 62
 
 
+def withdraw(tip, q, dx, dy, heading):
+    # Unload the lever before requesting a fresh, unobstructed side view.
+    print("Blocked latch stroke, withdrawing for depth measurement")
+    clear = [.41, .425, tip[2]]
+    for i in range(1, 81):
+        point = blend(tip, clear, i/80)
+        moved = follow(point, q, dx, dy, heading, 0, True)
+        if moved is None:
+            for x, y, z in [(.004, .004, 0.), (.006, 0., -.004), (.006, 0., .004),
+                            (0., .008, 0.), (-.003, .004, -.004)]:
+                alternate = [point[0]+x, point[1]+y, point[2]+z]
+                moved = follow(alternate, q, dx, dy, heading, 0, True)
+                if moved is not None:
+                    break
+        if moved is None:
+            raise ValueError("No safe latch withdrawal")
+        q = moved
+    return q, clear
+
+
 def unlock(dx, dy, heading, seeded):
     # On positive yaw the loaded fingers deflect away from the knob.
     # Start 4 mm farther inward and follow the upper end for longer.
@@ -162,32 +182,37 @@ def unlock(dx, dy, heading, seeded):
     # Smaller advances on the first push reduce sensitivity to contact
     # timing when the cabinet moves. Preserve the saved-scene trajectory.
     samples = 2 if seeded else 1
-    for i in range(45*samples):
-        q = follow([.347-.085*i/(45*samples-1), upper_y, 1.28], q, dx, dy, heading, 0, seeded and i >= 55)
     arc_count = 31 if inward else 22
+    push = [[.347-.085*i/(45*samples-1), upper_y, 1.28] for i in range(45*samples)]
     for i in range(arc_count if seeded else 18):
         angle = math.pi*i/(128*samples)
-        tip = [.262-.045*math.sin(angle), upper_y, 1.24+.04*math.cos(angle)]
-        q = follow(tip, q, dx, dy, heading, 0, seeded)
-    # Clear the side camera and unload the handle before measuring travel.
+        push.append([.262-.045*math.sin(angle), upper_y, 1.24+.04*math.cos(angle)])
     clear = [.347, upper_y, 1.275]
-    for i in range(70):
-        q = follow(blend(tip, clear, i/69), q, dx, dy, heading, 0, seeded)
-    tip = clear
+    push.extend([blend(push[-1], clear, i/69) for i in range(70)])
+    for i, tip in enumerate(push):
+        moved = follow(tip, q, dx, dy, heading, 0, seeded and i >= 55)
+        if moved is None:
+            q, tip = withdraw(tip, q, dx, dy, heading)
+            break
+        q = moved
     angle = read_progress(dx, dy, heading) if seeded else 0.
     for attempt in range(2 if seeded else 1):
         if seeded:
             lift_x, lift_y, ticks = lift_settings(angle, inward, attempt)
         else:
             lift_x, lift_y, ticks = .286, .414, 60
+        stroke = []
         for end, count in [([.347, lift_y, 1.16], 70), ([lift_x, lift_y, 1.16], 70),
                            ([lift_x, lift_y, 1.28], ticks)]:
-            for i in range(count):
-                q = follow(blend(tip, end, i/69), q, dx, dy, heading, 0, seeded)
+            stroke.extend([blend(tip, end, i/69) for i in range(count)])
             tip = end
-        for i in range(40):
-            tip = [.28989+.12*i/39, .42005, 1.24866]
-            q = follow(tip, q, dx, dy, heading, 0, seeded)
+        stroke.extend([[.28989+.12*i/39, .42005, 1.24866] for i in range(40)])
+        for tip in stroke:
+            moved = follow(tip, q, dx, dy, heading, 0, seeded)
+            if moved is None:
+                q, tip = withdraw(tip, q, dx, dy, heading)
+                break
+            q = moved
         for i in range(20):
             command(q)
         if not seeded:

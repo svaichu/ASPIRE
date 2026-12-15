@@ -43,7 +43,11 @@ on a copy of the current MuJoCo state. It tries smaller increments, a hold
 and bounded reversals if needed. During contact or after adjusting the
 target it also tests holding that target for another tick. A candidate
 must pass the ordinary guards and stay at or below 75 N per finger contact.
-The policy stops if no candidate passes. Each live step still enforces the
+If no candidate passes, the policy abandons the stroke and previews a
+withdrawal to clear the latch camera. It tests up to five nearby directions
+if a withdrawal waypoint is blocked. If all are blocked it stops immediately.
+Otherwise it obtains a fresh depth measurement and applies the same angle
+and progress checks as after a completed stroke. Each live step still enforces the
 80 N and 3 mm limits and forbidden-body checks at every physics substep.
 Successful steps report the largest individual finger contact force in
 `diagnostics["peak_finger_force_n"]`. This preview depends on simulator
@@ -112,7 +116,26 @@ the lift.
 
 ### Evaluation
 
-#### Contact preview checks at ±15°
+#### Vision-guided withdrawal at ±15°
+
+The [50 fresh trials](../examples/disassembly/recovery-50.jsonl) recorded
+45 sustained unlocks, 43 open doors and 43 completed wrench pickups (86%).
+Five runs rejected the observed latch pose, one detected insufficient
+lift progress and one failed inverse kinematics. No live contact guard
+tripped. Withdrawal triggered on seeds 3035 and 3046. Neither completed.
+Different seeds prevent attributing the change from 33/50 to recovery.
+
+In [separate replays](../examples/disassembly/recovery-replays.jsonl),
+seed 2003 recovered from a blocked lift at 74°, reached 88° on retry,
+then stalled opening the door. Seed 1004 stopped after unchanged readings.
+Reproduce the fresh batch with on-demand rendering using Bash.
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 .venv-disassembly/bin/python \
+  examples/disassembly/evaluate.py --on-demand {3001..3050} > recovery-50.jsonl
+```
+
+#### Historical contact preview checks at ±15° (commit `c3ce7f6`)
 
 The [eight on-demand runs](../examples/disassembly/contact-8.jsonl) include
 five previous guard failures (1003, 1004, 1006, 1008, 1016) and three
