@@ -9,7 +9,7 @@ from cap_harness.api import CapApi
 from cap_harness.contracts import MotionStrategy, Observation
 from cap_harness.disassembly import DisassemblyAdapter
 from cap_harness.disassembly.planner import UR20Planner
-from cap_harness.registry import ToolRegistry
+from cap_harness.registry import DISASSEMBLY_PUBLIC_TOOL_NAMES, ToolRegistry
 from cap_harness.runtime import ProgramExecutor
 
 
@@ -64,7 +64,9 @@ def evaluate(seed, source, on_demand, yaw_limit_deg=15.):
                      trajectory_planning_providers={"ur20": planner},
                      default_motion_strategy=MotionStrategy(ik_solver="ur20", trajectory_planner="ur20"),
                      default_camera="front")
-        execution = ProgramExecutor(api.register_tools(ToolRegistry())).execute_program(source)
+        tools = api.register_tools(ToolRegistry(public_extension_allowlist=DISASSEMBLY_PUBLIC_TOOL_NAMES))
+        adapter.register_contact_planner(tools)
+        execution = ProgramExecutor(tools).execute_program(source)
         data = adapter.data
         orientation = data.body("cabinet").xmat
         return dict(seed=seed, on_demand=on_demand, yaw_limit_deg=yaw_limit_deg,

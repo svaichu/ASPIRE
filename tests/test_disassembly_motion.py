@@ -18,6 +18,38 @@ class DisassemblyMotionTests(unittest.TestCase):
         self.state = self.adapter.reset("latch_unlock", 1).robot_state
         self.q = self.state.joint_positions["primary"].copy()
 
+    def test_contact_preview_isolated_and_guarded(self):
+        from unittest.mock import patch
+
+        from cap_harness.contracts import ArmCommand, RobotAction
+
+        adapter = self.adapter
+        data = adapter.data
+        before = data.time, data.qpos.copy(), data.qvel.copy(), data.ctrl.copy()
+        goal = self.q + .01
+        with patch.object(DisassemblyAdapter, "_forbidden_contact", return_value=("a", "b")):
+            adapter._contact_details = {}
+            assert adapter.plan_contact_step(goal) is None
+        def simulated_force(trial):
+            if trial.data.ctrl[trial._act[0]] > self.q[0] + .008:
+                trial._peak_finger_force_n = 76.
+
+        with patch.object(DisassemblyAdapter, "_forbidden_contact", simulated_force):
+            np.testing.assert_allclose(adapter.plan_contact_step(goal), self.q + .0075)
+        planned = adapter.plan_contact_step(goal)
+        np.testing.assert_allclose(planned, goal)
+        assert adapter._steps == 0
+        assert not adapter._terminal
+        for original, current in zip(before, (data.time, data.qpos, data.qvel, data.ctrl)):
+            np.testing.assert_array_equal(current, original)
+        action = ArmCommand("joint_position", planned, gripper_position=.25,
+                            embodiment="disassembly")
+        result = adapter.step(RobotAction({"primary": action}))
+        assert result.ok
+        assert result.diagnostics["peak_finger_force_n"] == 0.
+        adapter.cancel()
+        assert adapter.plan_contact_step(goal) is None
+
     def trajectory(self, points):
         return Trajectory(np.asarray(points), .05, self.state.joint_names["primary"],
                           "integration-test", False, self.state, embodiment="disassembly")

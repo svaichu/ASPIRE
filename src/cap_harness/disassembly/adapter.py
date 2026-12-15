@@ -1,15 +1,28 @@
 """Native MuJoCo foundation for TOMRA v3; no object actuation or ideal grasp."""
 from __future__ import annotations
 
-import os
+from copy import copy
 from dataclasses import replace
-from threading import Event
+import os
 from pathlib import Path
+from threading import Event
+
 import numpy as np
 
-from cap_harness.contracts import ArmCommand, CameraObservation, ExecutionResult, Observation, RobotAction, RobotState, StepResult, TaskContext, Trajectory
+from cap_harness.contracts import (
+    ArmCommand,
+    CameraObservation,
+    ExecutionResult,
+    Observation,
+    RobotAction,
+    RobotState,
+    StepResult,
+    TaskContext,
+    Trajectory,
+)
 from cap_harness.errors import ApiError, ErrorCode
 from cap_harness.geometry import matrix_to_pose
+
 from .registry import DisassemblyTaskRegistry
 
 JOINT_NAMES = tuple(f"arm_{name}_joint" for name in (
@@ -45,6 +58,7 @@ class DisassemblyAdapter:
         self.width, self.height, self.horizon = camera_width, camera_height, horizon
         self.model = self.data = self._renderer = None
         self.control_period_s = 0.05
+        self._peak_finger_force_n = 0.0
         self._steps = 0
         self._terminal = False
         self._cancel = Event()
@@ -212,7 +226,47 @@ class DisassemblyAdapter:
             self._run_observer.after_step(action, result)
         return result
 
+    def register_contact_planner(self, tools):
+        tools.register(self.plan_contact_step, name="disassembly.plan_contact_step",
+                       layer="extension", capability="planning", public=True)
+
+    def plan_contact_step(self, target, opening=.25):
+        """Return a guarded joint target for one simulated tick, or None if blocked."""
+        import mujoco
+        self._require_reset()
+        if self._terminal or self._cancel.is_set():
+            return None
+        goal = ArmCommand("joint_position", target, gripper_position=opening,
+                          embodiment=self.embodiment)
+        start = self.data.ctrl[self._act]
+        # Only _advance runs on the copy. No observers, renderer or evaluator updates.
+        trial = copy(self)
+        trial.data = mujoco.MjData(self.model)
+        for scale in (1., .75, .5, .25, 0., -.25, -.5, -1., -2.):
+            mujoco.mj_copyData(trial.data, self.model, self.data)
+            trial._terminal = False
+            candidate = replace(goal, target=start + scale * (goal.target - start))
+            action = RobotAction({"primary": candidate})
+            if trial._advance(action, preview=True) is not None or trial._peak_finger_force_n > 75:
+                continue
+            # Leave room to brake if momentum would overload a stationary target.
+            if trial._peak_finger_force_n or scale != 1.:
+                if trial._advance(action, preview=True) is not None or trial._peak_finger_force_n > 75:
+                    continue
+            return candidate.target.tolist()
+        return None
+
     def _step(self, action):
+        failure = self._advance(action)
+        if failure is not None:
+            return failure
+        self._steps += 1
+        self._terminal = self._steps >= self.horizon
+        return StepResult(True, observation=self.get_observation(), truncated=self._terminal,
+                          diagnostics={"peak_finger_force_n": self._peak_finger_force_n})
+
+    def _advance(self, action, *, preview=False):
+        """Advance guarded physics, returning a failure only if a check trips."""
         import mujoco
         self._require_reset()
         if self._terminal:
@@ -235,6 +289,7 @@ class DisassemblyAdapter:
         self.data.ctrl[self._act] = command.target
         if command.gripper_position is not None:
             self.data.ctrl[self._grip] = .035 + .038 * command.gripper_position
+        self._peak_finger_force_n = 0.0
         for _ in range(self._substeps):
             if self._cancel.is_set():
                 self.data.ctrl[self._act] = self.data.qpos[self._qadr]
@@ -253,12 +308,10 @@ class DisassemblyAdapter:
             if collision is not None:
                 self.data.ctrl[self._act] = self.data.qpos[self._qadr]
                 self._terminal = True
-                return StepResult(False, observation=self.get_observation(), terminated=True,
+                return StepResult(False, observation=None if preview else self.get_observation(), terminated=True,
                     error=ApiError(ErrorCode.SAFETY_INTERLOCK, "forbidden robot contact",
                                    details={"bodies": collision, **self._contact_details}))
-        self._steps += 1
-        self._terminal = self._steps >= self.horizon
-        return StepResult(True, observation=self.get_observation(), truncated=self._terminal)
+        return None
 
     def _forbidden_contact(self):
         """Monitor physical contacts; only finger contacts with task surfaces are allowed.
@@ -286,9 +339,11 @@ class DisassemblyAdapter:
                    for i in (0, 1)):
                 force = np.zeros(6)
                 mujoco.mj_contactForce(self.model, self.data, index, force)
-                if contact.dist < -.003 or np.linalg.norm(force[:3]) > 80:
+                magnitude = float(np.linalg.norm(force[:3]))
+                self._peak_finger_force_n = max(self._peak_finger_force_n, magnitude)
+                if contact.dist < -.003 or magnitude > 80:
                     self._contact_details = {"penetration_m": float(-contact.dist),
-                        "contact_force_n": float(np.linalg.norm(force[:3]))}
+                        "contact_force_n": magnitude}
                     return bodies
                 continue
             return bodies

@@ -37,7 +37,17 @@ world waypoints and public joint feedback. It computes TCP poses from the
 TCP poses in `ur20_base` or `world` with bounded least squares on the compiled
 model. It checks discrete joint samples against the current simulator
 geometry for the free-space approach. Contact strokes use guarded `step`
-calls. This is neither continuous collision checking nor dynamic replanning.
+calls. For seeded latch strokes, the simulation-only extension
+`disassembly.plan_contact_step(target, opening=.25)` tests a 50 ms command
+on a copy of the current MuJoCo state. It tries smaller increments, a hold
+and bounded reversals if needed. During contact or after adjusting the
+target it also tests holding that target for another tick. A candidate
+must pass the ordinary guards and stay at or below 75 N per finger contact.
+The policy stops if no candidate passes. Each live step still enforces the
+80 N and 3 mm limits and forbidden-body checks at every physics substep.
+Successful steps report the largest individual finger contact force in
+`diagnostics["peak_finger_force_n"]`. This preview depends on simulator
+state and does not establish equivalent performance on hardware.
 The program requires no external model servers. PyRoki and cuRobo do not
 have a registered UR20 model here.
 
@@ -102,7 +112,17 @@ the lift.
 
 ### Evaluation
 
-#### Adaptive latch evaluation at ±15°
+#### Contact preview checks at ±15°
+
+The [eight on-demand runs](../examples/disassembly/contact-8.jsonl) include
+five previous guard failures (1003, 1004, 1006, 1008, 1016) and three
+new seeds (2001–2003). Seed 1006 completed the full task. Two runs stopped
+before a predicted contact, two failed the latch pose check, one failed
+to unlock, one stalled during door opening and one hit a later contact
+guard. No live contact guard tripped during latch manipulation. This
+targeted sample cannot estimate the overall success rate.
+
+#### Historical adaptive latch evaluation at ±15° (commit `54ff3fe`)
 
 The [50 trial records](../examples/disassembly/adaptive-50.jsonl) cover
 previously unused seeds 1001–1050, with one frozen policy and on-demand

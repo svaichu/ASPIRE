@@ -37,9 +37,14 @@ def solve(tip, seed, yaw=0, wrench=False):
     return ik.joint_positions
 
 
-def follow(tip, q, dx, dy, heading, yaw=0):
+def follow(tip, q, dx, dy, heading, yaw=0, preview=False):
     goal = solve(cabinet_point(tip, dx, dy, heading), q, heading+yaw)
-    return command([a + min(.02, max(-.02, b-a)) for a, b in zip(q, goal)])
+    target = [a + min(.02, max(-.02, b-a)) for a, b in zip(q, goal)]
+    if preview:
+        target = disassembly.plan_contact_step(target)
+        if target is None:
+            raise ValueError("No safe latch step")
+    return command(target)
 
 
 def measure_latch(camera, approximate_yaw):
@@ -158,16 +163,16 @@ def unlock(dx, dy, heading, seeded):
     # timing when the cabinet moves. Preserve the saved-scene trajectory.
     samples = 2 if seeded else 1
     for i in range(45*samples):
-        q = follow([.347-.085*i/(45*samples-1), upper_y, 1.28], q, dx, dy, heading)
+        q = follow([.347-.085*i/(45*samples-1), upper_y, 1.28], q, dx, dy, heading, 0, seeded and i >= 55)
     arc_count = 31 if inward else 22
     for i in range(arc_count if seeded else 18):
         angle = math.pi*i/(128*samples)
         tip = [.262-.045*math.sin(angle), upper_y, 1.24+.04*math.cos(angle)]
-        q = follow(tip, q, dx, dy, heading)
+        q = follow(tip, q, dx, dy, heading, 0, seeded)
     # Clear the side camera and unload the handle before measuring travel.
     clear = [.347, upper_y, 1.275]
     for i in range(70):
-        q = follow(blend(tip, clear, i/69), q, dx, dy, heading)
+        q = follow(blend(tip, clear, i/69), q, dx, dy, heading, 0, seeded)
     tip = clear
     angle = read_progress(dx, dy, heading) if seeded else 0.
     for attempt in range(2 if seeded else 1):
@@ -178,11 +183,11 @@ def unlock(dx, dy, heading, seeded):
         for end, count in [([.347, lift_y, 1.16], 70), ([lift_x, lift_y, 1.16], 70),
                            ([lift_x, lift_y, 1.28], ticks)]:
             for i in range(count):
-                q = follow(blend(tip, end, i/69), q, dx, dy, heading)
+                q = follow(blend(tip, end, i/69), q, dx, dy, heading, 0, seeded)
             tip = end
         for i in range(40):
             tip = [.28989+.12*i/39, .42005, 1.24866]
-            q = follow(tip, q, dx, dy, heading)
+            q = follow(tip, q, dx, dy, heading, 0, seeded)
         for i in range(20):
             command(q)
         if not seeded:

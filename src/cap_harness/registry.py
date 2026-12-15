@@ -75,7 +75,10 @@ YAM_REAL_PUBLIC_TOOL_NAMES = frozenset(
     {"yam_real.get_task_metadata", "yam_real.get_controller_metadata"}
 )
 
+DISASSEMBLY_PUBLIC_TOOL_NAMES = frozenset({"disassembly.plan_contact_step"})
+
 _APPROVED_EMBODIMENT_PREFIXES = (
+    "disassembly.",
     "behavior.",
     "yam_real.",
     "libero.",

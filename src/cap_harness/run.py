@@ -121,11 +121,12 @@ def run_program(
         extension_allowlist = BEHAVIOR_PUBLIC_TOOL_NAMES
     elif benchmark == "disassembly":
         from .disassembly import DisassemblyAdapter, DisassemblyTaskRegistry
+        from .registry import DISASSEMBLY_PUBLIC_TOOL_NAMES
 
         registry = DisassemblyTaskRegistry()
         metadata = registry.resolve(suite, task_id)
         adapter_type = DisassemblyAdapter
-        extension_allowlist = ()
+        extension_allowlist = DISASSEMBLY_PUBLIC_TOOL_NAMES
     elif benchmark == "yam_real":
         from .registry import YAM_REAL_PUBLIC_TOOL_NAMES
         from .yam_real.adapter import YamRealAdapter
@@ -396,6 +397,8 @@ def run_program(
             if extension_allowlist is not None
             else ToolRegistry()
         )
+        if benchmark == "disassembly":
+            adapter.register_contact_planner(tools)
         execution = ProgramExecutor(tools, recorder=recorder).execute_program(source)
         sanitized_stdout = redact(execution.stdout)
         (recorder.root / "logs/program.stdout").write_text(str(sanitized_stdout), encoding="utf-8")
