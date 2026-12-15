@@ -13,12 +13,13 @@ from cap_harness.disassembly.registry import DisassemblyTaskRegistry
 def test_run_disassembly(suite):
     args = build_parser().parse_args([
         "run", "--benchmark", "disassembly", "--suite", suite, "--task-id", "0",
-        "--program", "examples/disassembly/program.py",
+        "--program", "examples/disassembly/program.py", "--init-mode", "seeded", "--yaw-limit-deg", "7.5",
     ])
     task = DisassemblyTaskRegistry().resolve(args.suite, args.task_id)
     assert task.task_name == suite
     assert task.horizon >= 1433
     assert args.program.is_file()
+    assert args.yaw_limit_deg == 7.5
 
 
 @pytest.fixture
@@ -85,3 +86,11 @@ def test_unlock_requires_withdrawal_and_continuous_hold(scene):
     data.eq_active[0] = False
     evaluator.update()
     assert not evaluator.success
+
+
+@pytest.mark.parametrize("limit", [-1, 15.1, float("nan"), float("inf")])
+def test_invalid_yaw_limits(limit):
+    from cap_harness.disassembly import DisassemblyAdapter
+
+    with pytest.raises(ValueError, match="yaw_limit_deg"):
+        DisassemblyAdapter(init_mode="seeded", yaw_limit_deg=limit)

@@ -42,37 +42,62 @@ def follow(tip, q, dx, dy, heading, yaw=0):
     return command([a + min(.02, max(-.02, b-a)) for a, b in zip(q, goal)])
 
 
-def measure_latch(camera):
-    # The side camera looks along -Y. Its centre ray passes through the
-    # nominal pivot and the knob face is 42 mm in front of the pivot.
+def measure_latch(camera, approximate_yaw):
+    # Back-project the side view and select the outermost face along the
+    # cabinet normal. The closest pixel alone can be on a tilted side wall.
     depth = camera.depth_m
     k = camera.intrinsics
-    distance = float(min(depth.ravel()))
-    if not .383 <= distance <= .417:
+    rows, cols = ((depth > .30) & (depth < .55)).nonzero()
+    if len(rows) < 20:
         raise ValueError("Latch outside calibrated depth range")
-    rows, cols = (depth < distance+.002).nonzero()
-    scale = distance / k[0, 0]
-    area = len(rows)*scale**2
-    if not .0022 <= area <= .00265:
+    distance = depth[rows, cols]
+    x = (k[0, 2]-cols-.5)*distance/k[0, 0]
+    y = .400-distance
+    z = (k[1, 2]-rows-.5)*distance/k[1, 1]
+    # Restrict the search to the cabinet-relative latch window. The
+    # withdrawn gripper can still be visible at the side of the image.
+    c, s = math.cos(approximate_yaw), math.sin(approximate_yaw)
+    normal = (y+.413)*c-(x+.247)*s
+    along = (x+.247)*c+(y+.413)*s
+    window = (abs(along-.247) < .055) & (abs(z) < .04) & (abs(normal-.413) < .020)
+    if not any(window):
+        raise ValueError("Latch not found in cabinet window")
+    face = window & (normal > max(normal[window])-.0015)
+    x, y, z = x[face], y[face], z[face]
+    if len(x) < 20:
         raise ValueError("Latch face missing or occluded")
-    u = sum(float(x) for x in cols)/len(cols)
-    v = sum(float(y) for y in rows)/len(rows)
-    # Fit Y as a function of X on the knob face. Its normal points
-    # along cabinet +Y even when the lever rotates about its shaft.
-    z = depth[rows, cols]
-    px = (k[0, 2]-cols-.5)*z/k[0, 0]
-    py = .400-z
-    cx = float(sum(px)/len(px))
-    cy = float(sum(py)/len(py))
-    centred = px-cx
-    heading = math.atan(float(centred @ (py-cy)) / float(centred @ centred))
-    dx = cx+.042*math.sin(heading)
-    dy = cy+.042*(1-math.cos(heading))
-    if abs(heading) > .021 or abs(dx) > .019 or abs(k[1, 2]-v-.5)*scale > .001:
-        raise ValueError("Unexpected latch centre")
-    # Principal axis of the rectangular face, measured from vertical.
-    x, y = cols-u, rows-v
-    angle = .5*math.atan2(2*abs(float(x @ y)), float(y @ y - x @ x))
+    # Fit the plane, then rectify perspective before measuring the lever.
+    # Exclude bevel and side pixels from the plane fit.
+    core = (abs(x-float(sum(x)/len(x))) < .012) & (abs(z) < .012)
+    plane_x, plane_y = x[core], y[core]
+    if len(plane_x) < 12:
+        raise ValueError("Insufficient latch face samples")
+    centred = plane_x-float(sum(plane_x)/len(plane_x))
+    if float(centred @ centred) < 1e-6:
+        raise ValueError("Degenerate latch face")
+    slope = float(centred @ (plane_y-float(sum(plane_y)/len(plane_y)))) / float(centred @ centred)
+    heading = math.atan(slope)
+    c, s = math.cos(heading), math.sin(heading)
+    horizontal = x*c+y*s
+    u = float((max(horizontal)+min(horizontal))/2)
+    v = float(sum(y*c-x*s)/len(y))
+    dx = u*c-v*s+.042*s
+    dy = u*s+v*c+.042*(1-c)
+    if (abs(heading) > .27 or abs(heading-approximate_yaw) > .025
+            or abs(dx) > .12 or abs(dy) > .09 or abs(max(z)+min(z)) > .003):
+        raise ValueError("Unexpected latch pose")
+    # Opposite sides are symmetric in the rectified plane. Recover the
+    # long axis from the depth mask, correcting for perspective sampling.
+    weights = distance[face]**3
+    horizontal = horizontal-u
+    xx = float(weights @ (horizontal*horizontal))
+    zz = float(weights @ (z*z))
+    xz = float(weights @ (horizontal*z))
+    angle = .5*math.atan2(2*abs(xz), zz-xx)
+    projected = (.4-float(sum(y)/len(y)))
+    area = len(x)*projected**3/(k[0, 0]*k[1, 1]*(.4*c-v))
+    if not .0022 <= area <= .00265:
+        raise ValueError("Unexpected latch face area")
     return dx, dy, math.degrees(angle), heading
 
 
@@ -84,6 +109,17 @@ def unlock(dx, dy, heading, seeded):
     q = state.joint_positions["primary"]
     goal = solve(cabinet_point([.347, .421, 1.28], dx, dy, heading), q, heading)
     plan = plan_motion(goal)
+    if seeded and not plan.ok:
+        # A rotated door can intersect the direct joint interpolation.
+        # Move to a checked standoff first and replan from measured joints.
+        standoff = solve(cabinet_point([.47, .421, 1.28], dx, dy, heading), q, heading)
+        approach = plan_motion(standoff)
+        if not approach.ok:
+            raise ValueError(str(approach.error))
+        moved = execute_trajectory(approach.trajectory)
+        if not moved.ok:
+            raise ValueError(str(moved.error))
+        plan = plan_motion(goal)
     if not plan.ok:
         raise ValueError(str(plan.error))
     execution = execute_trajectory(plan.trajectory)
@@ -113,11 +149,12 @@ def unlock(dx, dy, heading, seeded):
 
 
 def measure_door(camera, heading):
-    # The central strip of the upper door edge is 672 mm below the
+    # The hinge-side strip of the upper door edge is 672 mm below the
     # overhead camera. Exclude both bezels and fit its projected line.
     depth = camera.depth_m
     mid = int(camera.intrinsics[1, 2])
-    half = int(mid*.42)
+    half = int(mid*.31)
+    mid += int(mid*.27)
     rows, cols = (abs(depth[mid-half:mid+half]-.672) < .001).nonzero()
     if len(rows) < 2*half or max(rows)-min(rows) < 1.8*half:
         raise ValueError("Door edge not visible")
@@ -212,13 +249,14 @@ task = get_task_context().task_name
 seeded = get_task_context().metadata["init_mode"] == "seeded"
 dx, dy, heading = 0., 0., 0.
 if seeded:
-    dx, dy, angle, heading = measure_latch(get_observation("latch").cameras["latch"])
+    views = get_observation().cameras
+    dx, dy, angle, heading = measure_latch(views["latch"], measure_door(views["sweep"], 0.))
     if angle > 5:
         raise ValueError("Expected a closed latch")
     print("Latch displacement (m) and cabinet yaw (rad)", dx, dy, heading)
 unlock(dx, dy, heading, seeded)
 if seeded:
-    observed_x, observed_y, angle, observed_heading = measure_latch(get_observation("latch").cameras["latch"])
+    observed_x, observed_y, angle, observed_heading = measure_latch(get_observation("latch").cameras["latch"], heading)
     print("Measured latch angle (deg)", angle)
     if math.hypot(observed_x-dx, observed_y-dy) > .005 or abs(heading-observed_heading) > .01:
         raise ValueError("Unexpected door motion during unlock")

@@ -37,9 +37,9 @@ class OnDemandAdapter(DisassemblyAdapter):
         return observation
 
 
-def evaluate(seed, source, on_demand):
+def evaluate(seed, source, on_demand, yaw_limit_deg=15.):
     adapter_type = OnDemandAdapter if on_demand else DisassemblyAdapter
-    adapter = adapter_type(init_mode="seeded", camera_width=320, camera_height=192)
+    adapter = adapter_type(init_mode="seeded", yaw_limit_deg=yaw_limit_deg, camera_width=320, camera_height=192)
     try:
         adapter.reset("wrench_pick", seed)
         planner = UR20Planner(adapter)
@@ -50,7 +50,7 @@ def evaluate(seed, source, on_demand):
         execution = ProgramExecutor(api.register_tools(ToolRegistry())).execute_program(source)
         data = adapter.data
         orientation = data.body("cabinet").xmat
-        return dict(seed=seed, on_demand=on_demand,
+        return dict(seed=seed, on_demand=on_demand, yaw_limit_deg=yaw_limit_deg,
                     policy_sha256=hashlib.sha256(source.encode()).hexdigest(),
                     program_ok=execution.ok, task_success=bool(adapter.check_success()),
                     steps=adapter._steps, yaw_deg=math.degrees(math.atan2(orientation[3], orientation[0])),
@@ -67,11 +67,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("seeds", nargs="+", type=int)
     parser.add_argument("--on-demand", action="store_true", help="Render only at reset and explicit observations")
+    parser.add_argument("--yaw-limit-deg", type=float, default=15., help="Cabinet yaw half-range (0–15)")
     args = parser.parse_args()
     source = Path(__file__).with_name("program.py").read_text()
     passed = True
     for seed in args.seeds:
-        record = evaluate(seed, source, args.on_demand)
+        record = evaluate(seed, source, args.on_demand, args.yaw_limit_deg)
         print(json.dumps(record, allow_nan=False), flush=True)
         passed &= record["program_ok"] and record["task_success"]
     return 0 if passed else 1

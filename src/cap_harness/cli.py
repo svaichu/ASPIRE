@@ -191,6 +191,8 @@ def build_parser() -> argparse.ArgumentParser:
             "for LIBERO-Pro. For disassembly, seeded varies cabinet pose and wrench fixture position."
         ),
     )
+    run.add_argument("--yaw-limit-deg", type=float,
+                     help="Seeded disassembly cabinet yaw half-range in degrees (0–15, default 15)")
     run.set_defaults(handler=_run_command)
 
     batch = subparsers.add_parser(
@@ -398,6 +400,7 @@ def _run_command(args: argparse.Namespace) -> int:
         camera_height=args.camera_height,
         model_trace=args.model_trace,
         init_mode=args.init_mode,
+        yaw_limit_deg=args.yaw_limit_deg,
         flat_layout=args.flat_run_dir,
         capture_videos=not args.no_videos,
         station=args.station,

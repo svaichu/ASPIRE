@@ -35,15 +35,15 @@ class DisassemblyMotionTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / "examples/disassembly/program.py"
         tree = ast.parse(path.read_text())
         functions = [ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef)
-                     and node.name in {"measure_fixture_offset", "measure_latch"}]
+                     and node.name in {"measure_fixture_offset", "measure_latch", "measure_door"}]
         source = "\n".join(["import math", *functions,
                             "views = get_observation().cameras",
                             'result = (measure_fixture_offset(views["fixture"]), '
-                            'measure_latch(views["latch"]))'])
+                            'measure_latch(views["latch"], measure_door(views["sweep"], 0.)))'])
         adapter = DisassemblyAdapter(init_mode="seeded", camera_width=320, camera_height=192)
         self.addCleanup(adapter.close)
         positions = []
-        for seed in (1, 3, 1):
+        for seed in (115, 517, 115, 1, 3):
             adapter.reset("wrench_pick", seed)
             holder = adapter.data.body("tool_holder").xpos[:2].copy()
             wrench = adapter.data.body("ks_tools_10mm_extension").xpos[:2]
@@ -51,7 +51,7 @@ class DisassemblyMotionTests(unittest.TestCase):
             cabinet = adapter.data.body("cabinet").xpos[:2].copy()
             rotation = adapter.data.body("cabinet").xmat.reshape(3, 3)[:2, :2]
             heading = np.arctan2(rotation[1, 0], rotation[0, 0])
-            self.assertLessEqual(abs(heading), np.deg2rad(1))
+            self.assertLessEqual(abs(heading), np.deg2rad(15))
             positions.append(np.r_[holder, cabinet, heading])
             np.testing.assert_allclose(adapter.data.body("door").xpos[:2],
                                        cabinet + rotation @ [.327, -.371], atol=1e-8)
@@ -66,6 +66,8 @@ class DisassemblyMotionTests(unittest.TestCase):
             np.testing.assert_allclose(latch[:2], pivot - [.247, .371], atol=.0005)
             self.assertAlmostEqual(latch[3], heading, delta=.0001)
             self.assertLess(latch[2], 1.)
+        self.assertLess(positions[0][-1], np.deg2rad(-14.9))
+        self.assertGreater(positions[1][-1], np.deg2rad(14.9))
         np.testing.assert_array_equal(positions[0], positions[2])
         self.assertGreater(np.linalg.norm(positions[0] - positions[1]), .01)
 
@@ -85,7 +87,7 @@ class DisassemblyMotionTests(unittest.TestCase):
                         and node.name == "measure_door")
         adapter = DisassemblyAdapter(init_mode="seeded", camera_width=320, camera_height=192)
         self.addCleanup(adapter.close)
-        adapter.reset("door_open", 1)
+        adapter.reset("door_open", 115)
         matrix = adapter.data.body("cabinet").xmat
         heading = float(np.arctan2(matrix[3], matrix[0]))
         source = "\n".join(["import math", ast.unparse(function),

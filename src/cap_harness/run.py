@@ -76,6 +76,7 @@ def run_program(
     camera_height: int = 512,
     model_trace: Path | None = None,
     init_mode: str = "saved",
+    yaw_limit_deg: float | None = None,
     flat_layout: bool = False,
     capture_videos: bool = True,
     station: str = "yam-example",
@@ -89,6 +90,11 @@ def run_program(
         raise ValueError("init_mode must be 'saved' or 'seeded'")
     if init_mode != "saved" and benchmark not in {"libero-pro", "disassembly"}:
         raise ValueError("init_mode 'seeded' is only supported for libero-pro and disassembly")
+    if yaw_limit_deg is not None:
+        if benchmark != "disassembly" or init_mode != "seeded":
+            raise ValueError("--yaw-limit-deg requires seeded disassembly")
+        if not 0 <= yaw_limit_deg <= 15:
+            raise ValueError("--yaw-limit-deg must be between 0 and 15")
     if seed < 0:
         raise ValueError("seed must be non-negative")
     if max_steps is not None and max_steps <= 0:
@@ -258,6 +264,8 @@ def run_program(
             }
             if benchmark in {"libero-pro", "disassembly"}:
                 adapter_kwargs["init_mode"] = init_mode
+            if yaw_limit_deg is not None:
+                adapter_kwargs["yaw_limit_deg"] = yaw_limit_deg
             if benchmark == "yam_real":
                 from .yam_real.station import build_real_station
 

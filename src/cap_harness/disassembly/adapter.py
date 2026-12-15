@@ -28,9 +28,13 @@ class DisassemblyAdapter:
     gripper_holds_intermediate = True
 
     def __init__(self, *, root=None, registry=None, camera_width=320,
-                 camera_height=180, horizon=3000, run_observer=None, init_mode="saved"):
+                 camera_height=180, horizon=3000, run_observer=None, init_mode="saved",
+                 yaw_limit_deg=15.):
         if init_mode not in ("saved", "seeded"):
             raise ValueError("Expected saved or seeded init_mode")
+        if not 0 <= yaw_limit_deg <= 15:
+            raise ValueError("yaw_limit_deg must be between 0 and 15")
+        self.yaw_limit_deg = float(yaw_limit_deg)
         self.init_mode = init_mode
         self._run_observer = run_observer
         self.root = Path(root or os.environ.get(
@@ -67,7 +71,7 @@ class DisassemblyAdapter:
             rng = np.random.default_rng(seed)
             offset = rng.uniform(-.020, .020, 2)
             cabinet_xy = rng.uniform(-.010, .010, 2)
-            yaw = np.deg2rad(rng.uniform(-1., 1.))
+            yaw = np.deg2rad(rng.uniform(-self.yaw_limit_deg, self.yaw_limit_deg))
             c, s = np.cos(yaw), np.sin(yaw)
             rotation = np.array([[c, -s], [s, c]])
             # These are separate world children in v3. Keep the catch, hinge,
@@ -84,7 +88,7 @@ class DisassemblyAdapter:
             spec.worldbody.add_camera(name="fixture", pos=[1.525, .321, 1.38], fovy=28)
             # Fixed side view along -Y with world +Z up.
             spec.worldbody.add_camera(name="latch", pos=[.247, .813, 1.24],
-                                      quat=[0, 0, 2**-.5, 2**-.5], fovy=18)
+                                      quat=[0, 0, 2**-.5, 2**-.5], fovy=36)
             spec.worldbody.add_camera(name="sweep", pos=[.50, 0., 2.55], fovy=68)
             metadata = replace(metadata, camera_names=(*metadata.camera_names, "fixture", "latch", "sweep"))
         # Remove inspection servos entirely: a zero target would still hold
@@ -124,7 +128,8 @@ class DisassemblyAdapter:
         self.metadata = metadata
         self._context = TaskContext(metadata.suite_name, 0, metadata.task_name,
                                     metadata.language, "disassembly",
-                                    {"scene_version": "v3", "seed": seed, "init_mode": self.init_mode})
+                                    {"scene_version": "v3", "seed": seed, "init_mode": self.init_mode,
+                                     "yaw_limit_deg": self.yaw_limit_deg if self.init_mode == "seeded" else 0.})
         self.data.ctrl[self._act] = self.data.qpos[self._qadr]
         mujoco.mj_forward(self.model, self.data)
         from .evaluator import StageEvaluator

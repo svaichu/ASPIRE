@@ -53,13 +53,17 @@ Append `--init-mode seeded --seed 3` to the run command above, replacing
 mode the holder and seated wrench move together by independent, uniform
 offsets of up to 20 mm along each pedestal axis. The cabinet assembly
 moves independently by up to 10 mm along each horizontal axis and rotates
-by up to 1° around its vertical axis. Its hinge,
+uniformly within ±15° around its vertical axis. Use `--yaw-limit-deg 7.5`
+to sample from −7.5° to +7.5° instead. The accepted half-range is 0–15°.
+Zero keeps translation randomization while fixing yaw. Saved mode is
+unchanged. Its hinge,
 catch, door stop and attached module move with it. The arm and camera
 calibration remain fixed. The adapter accepts the same mode through
-`DisassemblyAdapter(init_mode="seeded")`.
+`DisassemblyAdapter(init_mode="seeded", yaw_limit_deg=15)`.
 
 Before approaching, the policy locates the latch pivot in the fixed side
-camera (`latch`). It fits the knob face in metric depth to estimate cabinet
+camera (`latch`). It estimates the initial yaw from the overhead door edge,
+then isolates the knob in cabinet coordinates. It fits the knob face in metric depth to estimate cabinet
 yaw and uses the principal axis of the rectangular face to estimate lever
 rotation. It transforms both the fingertip targets and tool orientation.
 After withdrawal it checks that the pivot and yaw stayed consistent and
@@ -86,6 +90,18 @@ least six pixels. It does not estimate orientation or track the tool during
 the lift.
 
 ### Evaluation
+
+The wider range changes scene generation and perception. In five
+on-demand development trials at the ±15° setting, seeds 115 and 5
+completed the chain at −14.98° and −13.38°. Seeds 517 and 6 reached the
+latch but did not unlock it at +14.99° and +14.62°. Seed 2 stopped on a
+contact guard at +3.00°. These are selected checks of the expanded range.
+
+#### Historical ±1° baseline
+
+The following results used commit `fe65abc` with its original cameras
+and controller. Use that revision to reproduce them. The current
+`--yaw-limit-deg 1` restores the placement range only.
 
 Seeds 1–5 were used for tuning. All five passed the full chain after
 shortening the first stroke and extending the second lift. The side camera
