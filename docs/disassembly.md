@@ -52,20 +52,27 @@ Append `--init-mode seeded --seed 3` to the run command above, replacing
 `--seed 1`. The default `saved` mode retains the original scene. In seeded
 mode the holder and seated wrench move together by independent, uniform
 offsets of up to 20 mm along each pedestal axis. The cabinet assembly
-moves independently by up to 10 mm along each horizontal axis. Its hinge,
+moves independently by up to 10 mm along each horizontal axis and rotates
+by up to 1° around its vertical axis. Its hinge,
 catch, door stop and attached module move with it. The arm and camera
 calibration remain fixed. The adapter accepts the same mode through
 `DisassemblyAdapter(init_mode="seeded")`.
 
-Before approaching, the policy measures the rectangular latch face in
-the fixed side camera (`latch`). Depth gives the displacement along Y and
-the face centroid gives X. Its principal axis gives the lever angle. The
-policy translates the push waypoints and uses smaller advances on the first
-stroke in seeded scenes. After withdrawal it requests another frame. The
-door sweep uses the updated centre and proceeds only when the measured
-angle reaches 80°. The host independently checks the physical joint and
-withdrawal. Cabinet yaw, height and the latch-to-hinge distance are fixed.
-The sweep is open loop after this second measurement.
+Before approaching, the policy locates the latch pivot in the fixed side
+camera (`latch`). It fits the knob face in metric depth to estimate cabinet
+yaw and uses the principal axis of the rectangular face to estimate lever
+rotation. It transforms both the fingertip targets and tool orientation.
+After withdrawal it checks that the pivot and yaw stayed consistent and
+the measured lever angle reached 80°. The host independently checks joint
+rotation and withdrawal. Cabinet height and latch-to-hinge distance are fixed.
+
+During the pull the policy requests four depth frames from the fixed
+overhead `sweep` camera at 46-tick intervals. It fits a line to the top edge
+of the panel, subtracts cabinet yaw and adjusts the next pull angle by up
+to 0.005 rad. Missing or ambiguous edges and tracking errors over 0.055 rad
+stop the program. After release and a one-second hold it requires another
+measurement of at most −0.50 rad before proceeding. This feedback is
+intermittent. Contact guards still monitor every physics substep.
 
 After releasing the door the policy requests a fresh `fixture` RGB-D
 observation. This additional downward camera is fixed 502 mm above the
@@ -78,14 +85,35 @@ ambiguous detections instead of defaulting to a blind grasp. Use the
 least six pixels. It does not estimate orientation or track the tool during
 the lift.
 
-Development runs for seeds 1 through 5 passed the full chain. The side
-camera measured latch angles from 82.07° to 84.02° after withdrawal.
-A shorter first arc avoided a force stop, and one extra 50 ms lift tick
-helped the latch clear the catch. Guard thresholds were unchanged. These tests
-rendered fresh observations on explicit requests, including the pre-grasp
-measurement, and cached camera images on intermediate control ticks. The
-installed CLI renders every tick. These five seeds were used for tuning.
-They do not establish held-out reliability.
+### Evaluation
+
+Seeds 1–5 were used for tuning. All five passed the full chain after
+shortening the first stroke and extending the second lift. The side camera
+measured 82.35°–84.64° after withdrawal. Contact limits were unchanged.
+
+Run the frozen policy on seeds 101–110 with
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 .venv-disassembly/bin/python \
+  examples/disassembly/evaluate.py --on-demand {101..110} > held-out.jsonl
+```
+
+The evaluator reports a JSON record per seed with the program digest,
+host verdict, measurements and any program error. It exits nonzero if
+any trial fails. With `--on-demand`, explicit perception requests receive
+fresh frames while step results reuse the latest camera images with their
+original timestamps. Physics, robot state and success checks always update.
+Omit the flag for fresh frames at every tick. The evaluator runs the public
+example without video recording. Use the standard CLI for a recorded trial.
+
+The [frozen evaluation](../examples/disassembly/held-out.jsonl) passed 6 of
+10 scenes using on-demand rendering. Seeds 101, 104, 105 and 108–110
+passed. Seed 102 stopped on unexpected door motion with the latch near
+60°. Seeds 106 and 107 hit contact guards during unlocking. On seed 103
+the latch reached 80.47° but the door stalled near −0.044 rad. The
+tracking check stopped the program before pickup. These failure cases
+suggest that reaching 80° alone does not guarantee catch clearance.
+Reserve new seeds for evaluating any changes tuned against these cases.
 
 ## Reference controller history, 2026-12-14
 

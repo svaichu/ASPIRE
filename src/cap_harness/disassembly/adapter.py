@@ -67,17 +67,26 @@ class DisassemblyAdapter:
             rng = np.random.default_rng(seed)
             offset = rng.uniform(-.020, .020, 2)
             cabinet_xy = rng.uniform(-.010, .010, 2)
+            yaw = np.deg2rad(rng.uniform(-1., 1.))
+            c, s = np.cos(yaw), np.sin(yaw)
+            rotation = np.array([[c, -s], [s, c]])
             # These are separate world children in v3. Keep the catch, hinge,
             # interior and door stop aligned without moving the robot or room.
             for name in ("cabinet", "printer_module", "bin", "interior_fixed", "door",
                          "sensor_module", "door_stop", "machine_rear_frame"):
-                spec.body(name).pos[:2] += cabinet_xy
+                body = spec.body(name)
+                body.pos[:2] = rotation @ body.pos[:2] + cabinet_xy
+                if name == "door_stop":  # v3 specifies this mount in degrees
+                    body.alt.euler[2] += np.rad2deg(yaw)
+                else:
+                    body.quat[:] = [np.cos(yaw/2), 0., 0., np.sin(yaw/2)]
             spec.body("tool_holder").pos[:2] += offset
             spec.worldbody.add_camera(name="fixture", pos=[1.525, .321, 1.38], fovy=28)
             # Fixed side view along -Y with world +Z up.
             spec.worldbody.add_camera(name="latch", pos=[.247, .813, 1.24],
                                       quat=[0, 0, 2**-.5, 2**-.5], fovy=18)
-            metadata = replace(metadata, camera_names=(*metadata.camera_names, "fixture", "latch"))
+            spec.worldbody.add_camera(name="sweep", pos=[.50, 0., 2.55], fovy=68)
+            metadata = replace(metadata, camera_names=(*metadata.camera_names, "fixture", "latch", "sweep"))
         # Remove inspection servos entirely: a zero target would still hold
         # the latch/door. Preserve full-scene module constraints and CAD bodies.
         for actuator in list(spec.actuators):
@@ -90,7 +99,9 @@ class DisassemblyAdapter:
         self.data = mujoco.MjData(self.model)
         mujoco.mj_resetDataKeyframe(self.model, self.data, self.model.key("closed_locked").id)
         if self.init_mode == "seeded":
-            self.data.joint("module_free").qpos[:2] += cabinet_xy
+            # The keyframe stores the original world pose for the free PCB.
+            module = self.model.joint("module_free").qposadr[0]
+            self.data.joint("module_free").qpos[:] = self.model.qpos0[module:module+7]
             self.data.joint("socket_tool_freejoint").qpos[:2] += offset
         self.data.eq_active[self.model.equality("wrench_ideal_grasp").id] = 0
         self._qadr = np.array([self.model.joint(n).qposadr[0] for n in JOINT_NAMES])

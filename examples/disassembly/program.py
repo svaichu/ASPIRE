@@ -14,6 +14,13 @@ def command(q, opening=.25):
     return outcome.observation.robot_state.joint_positions["primary"]
 
 
+def cabinet_point(tip, dx, dy, heading):
+    # Rotate around the latch pivot, then apply its measured displacement.
+    x, y, z = tip
+    c, s = math.cos(heading), math.sin(heading)
+    return [.247+dx+c*(x-.247)-s*(y-.371), .371+dy+s*(x-.247)+c*(y-.371), z]
+
+
 def solve(tip, seed, yaw=0, wrench=False):
     # Convert the fingertip waypoint to the vendor TCP 22.5 mm behind it.
     x, y, z = tip
@@ -30,8 +37,8 @@ def solve(tip, seed, yaw=0, wrench=False):
     return ik.joint_positions
 
 
-def follow(tip, q, dx, dy, yaw=0):
-    goal = solve([tip[0]+dx, tip[1]+dy, tip[2]], q, yaw)
+def follow(tip, q, dx, dy, heading, yaw=0):
+    goal = solve(cabinet_point(tip, dx, dy, heading), q, heading+yaw)
     return command([a + min(.02, max(-.02, b-a)) for a, b in zip(q, goal)])
 
 
@@ -41,32 +48,41 @@ def measure_latch(camera):
     depth = camera.depth_m
     k = camera.intrinsics
     distance = float(min(depth.ravel()))
-    if not .389 <= distance <= .411:
+    if not .383 <= distance <= .417:
         raise ValueError("Latch outside calibrated depth range")
-    rows, cols = (depth < distance+.001).nonzero()
+    rows, cols = (depth < distance+.002).nonzero()
     scale = distance / k[0, 0]
     area = len(rows)*scale**2
     if not .0022 <= area <= .00265:
         raise ValueError("Latch face missing or occluded")
     u = sum(float(x) for x in cols)/len(cols)
     v = sum(float(y) for y in rows)/len(rows)
-    dx = float((k[0, 2]-u-.5)*scale)
-    dy = .400-distance
-    if abs(dx) > .011 or abs(k[1, 2]-v-.5)*scale > .001:
+    # Fit Y as a function of X on the knob face. Its normal points
+    # along cabinet +Y even when the lever rotates about its shaft.
+    z = depth[rows, cols]
+    px = (k[0, 2]-cols-.5)*z/k[0, 0]
+    py = .400-z
+    cx = float(sum(px)/len(px))
+    cy = float(sum(py)/len(py))
+    centred = px-cx
+    heading = math.atan(float(centred @ (py-cy)) / float(centred @ centred))
+    dx = cx+.042*math.sin(heading)
+    dy = cy+.042*(1-math.cos(heading))
+    if abs(heading) > .021 or abs(dx) > .019 or abs(k[1, 2]-v-.5)*scale > .001:
         raise ValueError("Unexpected latch centre")
     # Principal axis of the rectangular face, measured from vertical.
     x, y = cols-u, rows-v
     angle = .5*math.atan2(2*abs(float(x @ y)), float(y @ y - x @ x))
-    return dx, dy, math.degrees(angle)
+    return dx, dy, math.degrees(angle), heading
 
 
-def unlock(dx, dy, seeded):
+def unlock(dx, dy, heading, seeded):
     q = get_robot_state().joint_positions["primary"]
     for i in range(10):
         command(q)
     state = get_robot_state()
     q = state.joint_positions["primary"]
-    goal = solve([.347+dx, .421+dy, 1.28], q)
+    goal = solve(cabinet_point([.347, .421, 1.28], dx, dy, heading), q, heading)
     plan = plan_motion(goal)
     if not plan.ok:
         raise ValueError(str(plan.error))
@@ -78,39 +94,74 @@ def unlock(dx, dy, seeded):
     # timing when the cabinet moves. Preserve the saved-scene trajectory.
     samples = 2 if seeded else 1
     for i in range(45*samples):
-        q = follow([.347-.085*i/(45*samples-1), .421, 1.28], q, dx, dy)
-    for i in range(31 if seeded else 18):
+        q = follow([.347-.085*i/(45*samples-1), .421, 1.28], q, dx, dy, heading)
+    for i in range(26 if seeded else 18):
         angle = math.pi*i/(128*samples)
         tip = [.262-.045*math.sin(angle), .421, 1.24+.04*math.cos(angle)]
-        q = follow(tip, q, dx, dy)
+        q = follow(tip, q, dx, dy, heading)
     # Stop partway through the final lift. One extra tick in seeded
     # scenes clears the catch after the shorter first arc.
     for end, count in [([.347, .421, 1.275], 70), ([.347, .414, 1.16], 70),
-                       ([.286, .414, 1.16], 70), ([.286, .414, 1.28], 61 if seeded else 60)]:
+                       ([.286, .414, 1.16], 70), ([.286, .414, 1.28], 62 if seeded else 60)]:
         for i in range(count):
-            q = follow(blend(tip, end, i/69), q, dx, dy)
+            q = follow(blend(tip, end, i/69), q, dx, dy, heading)
         tip = end
     for i in range(40):
-        q = follow([.28989+.12*i/39, .42005, 1.24866], q, dx, dy)
+        q = follow([.28989+.12*i/39, .42005, 1.24866], q, dx, dy, heading)
     for i in range(20):
         command(q)
 
 
-def open_door(dx, dy):
+def measure_door(camera, heading):
+    # The central strip of the upper door edge is 672 mm below the
+    # overhead camera. Exclude both bezels and fit its projected line.
+    depth = camera.depth_m
+    mid = int(camera.intrinsics[1, 2])
+    half = int(mid*.42)
+    rows, cols = (abs(depth[mid-half:mid+half]-.672) < .001).nonzero()
+    if len(rows) < 2*half or max(rows)-min(rows) < 1.8*half:
+        raise ValueError("Door edge not visible")
+    x = cols-float(sum(cols)/len(cols))
+    y = rows-float(sum(rows)/len(rows))
+    slope = float(x @ y)/float(y @ y)
+    residual = x-y*slope
+    if math.sqrt(float(residual @ residual)/len(rows)) > .035*mid:
+        raise ValueError("Ambiguous door edge")
+    return math.atan(slope)-heading
+
+
+def open_door(dx, dy, heading, seeded):
     q = get_robot_state().joint_positions["primary"]
     # Handle-relative offsets, tool yaw and sweep about the cabinet hinge.
     corners = [[.15855, .04886, .00381, 0, 0], [.15, .18, 0, 0, 0],
                [-.06, .105, -.17, 1.05, 0], [-.06, -.012, -.17, 1.05, 0],
                [-.06, -.012, -.17, 1.05, -.6], [.03, .16, 0, 1.05, -.6]]
+    sweep = 0.
     for index in range(5):
         count = 230 if index == 3 else 75
         for i in range(count):
             x, y, z, yaw, angle = blend(corners[index], corners[index+1], i/(count-1))
+            if seeded and index == 3:
+                if i and i % 46 == 0:
+                    actual = measure_door(get_observation("sweep").cameras["sweep"], heading)
+                    if abs(actual-sweep) > .055:
+                        raise ValueError("Door lost contact or stalled")
+                    # Maintain a small angular lead over the moving panel.
+                    sweep += max(-.005, min(.005, actual-.015-sweep))
+                sweep = max(-.62, sweep-.6/230)
+                angle = sweep
+            elif seeded and index == 4:
+                angle = sweep
             c, s = math.cos(angle), math.sin(angle)
             tip = [.327+c*(x-.08)-s*(y+.742), -.371+s*(x-.08)+c*(y+.742), 1.24+z]
-            q = follow(tip, q, dx, dy, yaw+angle)
+            q = follow(tip, q, dx, dy, heading, yaw+angle)
     for i in range(20):
         command(q)
+    if seeded:
+        released = measure_door(get_observation("sweep").cameras["sweep"], heading)
+        print("Released door angle (rad)", released)
+        if released > -.50:
+            raise ValueError("Open door not confirmed after release")
 
 
 def measure_fixture_offset(camera):
@@ -159,19 +210,21 @@ def pick():
 
 task = get_task_context().task_name
 seeded = get_task_context().metadata["init_mode"] == "seeded"
-dx, dy = 0., 0.
+dx, dy, heading = 0., 0., 0.
 if seeded:
-    dx, dy, angle = measure_latch(get_observation("latch").cameras["latch"])
+    dx, dy, angle, heading = measure_latch(get_observation("latch").cameras["latch"])
     if angle > 5:
         raise ValueError("Expected a closed latch")
-    print("Measured cabinet offset (m)", dx, dy)
-unlock(dx, dy, seeded)
+    print("Latch displacement (m) and cabinet yaw (rad)", dx, dy, heading)
+unlock(dx, dy, heading, seeded)
 if seeded:
-    dx, dy, angle = measure_latch(get_observation("latch").cameras["latch"])
+    observed_x, observed_y, angle, observed_heading = measure_latch(get_observation("latch").cameras["latch"])
     print("Measured latch angle (deg)", angle)
+    if math.hypot(observed_x-dx, observed_y-dy) > .005 or abs(heading-observed_heading) > .01:
+        raise ValueError("Unexpected door motion during unlock")
     if angle < 80:
         raise ValueError("Unlock not confirmed by side camera")
 if task in ("door_open", "wrench_pick"):
-    open_door(dx, dy)
+    open_door(dx, dy, heading, seeded)
 if task == "wrench_pick":
     pick()

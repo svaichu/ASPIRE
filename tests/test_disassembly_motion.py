@@ -49,20 +49,57 @@ class DisassemblyMotionTests(unittest.TestCase):
             wrench = adapter.data.body("ks_tools_10mm_extension").xpos[:2]
             np.testing.assert_allclose(wrench, holder, atol=1e-8)
             cabinet = adapter.data.body("cabinet").xpos[:2].copy()
-            positions.append(np.r_[holder, cabinet])
+            rotation = adapter.data.body("cabinet").xmat.reshape(3, 3)[:2, :2]
+            heading = np.arctan2(rotation[1, 0], rotation[0, 0])
+            self.assertLessEqual(abs(heading), np.deg2rad(1))
+            positions.append(np.r_[holder, cabinet, heading])
             np.testing.assert_allclose(adapter.data.body("door").xpos[:2],
-                                       cabinet + [.327, -.371], atol=1e-8)
+                                       cabinet + rotation @ [.327, -.371], atol=1e-8)
             np.testing.assert_allclose(adapter.data.body("sensor_module").xpos[:2],
-                                       cabinet + [.323, -.061], atol=1e-8)
+                                       cabinet + rotation @ [.323, -.061], atol=1e-8)
             tools = CapApi(adapter).register_tools(ToolRegistry())
             result = ProgramExecutor(tools).execute_program(source)
             self.assertTrue(result.ok, result.error)
             fixture_xy, latch = result.result
             np.testing.assert_allclose(fixture_xy, holder - [1.525, .321], atol=.0005)
-            np.testing.assert_allclose(latch[:2], cabinet, atol=.0005)
+            pivot = adapter.data.body("lock_handle").xpos[:2]
+            np.testing.assert_allclose(latch[:2], pivot - [.247, .371], atol=.0005)
+            self.assertAlmostEqual(latch[3], heading, delta=.0001)
             self.assertLess(latch[2], 1.)
         np.testing.assert_array_equal(positions[0], positions[2])
         self.assertGreater(np.linalg.norm(positions[0] - positions[1]), .01)
+
+    def test_sweep_camera_measures_hinge_relative_to_cabinet(self):
+        import ast
+        from pathlib import Path
+
+        import mujoco
+
+        from cap_harness.api import CapApi
+        from cap_harness.registry import ToolRegistry
+        from cap_harness.runtime import ProgramExecutor
+
+        path = Path(__file__).resolve().parents[1] / "examples/disassembly/program.py"
+        tree = ast.parse(path.read_text())
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                        and node.name == "measure_door")
+        adapter = DisassemblyAdapter(init_mode="seeded", camera_width=320, camera_height=192)
+        self.addCleanup(adapter.close)
+        adapter.reset("door_open", 1)
+        matrix = adapter.data.body("cabinet").xmat
+        heading = float(np.arctan2(matrix[3], matrix[0]))
+        source = "\n".join(["import math", ast.unparse(function),
+                            f'result = measure_door(get_observation("sweep").cameras["sweep"], {heading})'])
+        executor = ProgramExecutor(CapApi(adapter).register_tools(ToolRegistry()))
+        # Synthetic poses only for calibrating the estimator, never for a task run.
+        for angle in (-.12, -.28, -.55):
+            adapter.data.joint("door_hinge").qpos[0] = angle
+            mujoco.mj_forward(adapter.model, adapter.data)
+            result = executor.execute_program(source)
+            self.assertTrue(result.ok, result.error)
+            self.assertAlmostEqual(result.result, angle, delta=.004)
+        occluded = executor.execute_program(source.replace('"sweep"', '"fixture"'))
+        self.assertFalse(occluded.ok)
 
     def test_ur20_composed_planning_is_nonmutating(self):
         from cap_harness.api import CapApi
