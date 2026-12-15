@@ -106,6 +106,21 @@ def measure_latch(camera, approximate_yaw):
     return dx, dy, math.degrees(angle), heading
 
 
+def latch_frame(dx, dy, heading):
+    # Rotate the latch pivot about the measured door hinge. Keep the original
+    # frame for sub-centimetre drift within the overhead edge fit's noise.
+    change = measure_door(get_observation("sweep").cameras["sweep"], heading)
+    if abs(change) < .008:
+        return dx, dy, heading
+    if not -.065 <= change <= .008:
+        raise ValueError("Unexpected door swing during unlock")
+    c, s = math.cos(change), math.sin(change)
+    pivot = [.327-.08*c-.742*s, -.371-.08*s+.742*c, 1.24]
+    x, y, z = cabinet_point(pivot, dx, dy, heading)
+    print("Latch frame correction (rad)", change)
+    return x-.247, y-.371, heading+change
+
+
 def read_progress(dx, dy, heading):
     x, y, angle, yaw = measure_latch(get_observation("latch").cameras["latch"], heading)
     print("Measured latch angle (deg)", angle)
@@ -199,6 +214,10 @@ def unlock(dx, dy, heading, seeded):
     for attempt in range(2 if seeded else 1):
         if seeded:
             lift_x, lift_y, ticks = lift_settings(angle, inward, attempt)
+            if -.085 < heading <= -.02 and not attempt:
+                lift_x, lift_y = .281, .417
+            if -.02 < heading <= 0 and not attempt:
+                lift_x, lift_y = .285, .408
         else:
             lift_x, lift_y, ticks = .286, .414, 60
         stroke = []
@@ -207,9 +226,11 @@ def unlock(dx, dy, heading, seeded):
             stroke.extend([blend(tip, end, i/69) for i in range(count)])
             tip = end
         stroke.extend([[.28989+.12*i/39, .42005, 1.24866] for i in range(40)])
+        blocked = False
         for tip in stroke:
             moved = follow(tip, q, dx, dy, heading, 0, seeded)
             if moved is None:
+                blocked = True
                 q, tip = withdraw(tip, q, dx, dy, heading)
                 break
             q = moved
@@ -217,10 +238,14 @@ def unlock(dx, dy, heading, seeded):
             command(q)
         if not seeded:
             return
+        dx, dy, heading = latch_frame(dx, dy, heading)
         measured = read_progress(dx, dy, heading)
         if measured >= 80:
             return
-        if measured < angle+3 or attempt:
+        # A blocked insertion can leave the lever unchanged. Only retry
+        # from a visibly engaged pose with a different pickup point.
+        reposition = blocked and 38 <= measured < 50 and abs(measured-angle) < 1.
+        if (measured < angle+3 and not reposition) or attempt:
             raise ValueError("Latch did not reach unlock after lift")
         angle = measured
 
@@ -250,7 +275,7 @@ def open_door(dx, dy, heading, seeded):
     corners = [[.15855, .04886, .00381, 0, 0], [.15, .18, 0, 0, 0],
                [-.06, .105, -.17, 1.05, 0], [-.06, -.012, -.17, 1.05, 0],
                [-.06, -.012, -.17, 1.05, -.6], [.03, .16, 0, 1.05, -.6]]
-    if heading > .10:
+    if heading > .085:
         # Delay the wrist turn until insertion and hook lower on the bezel.
         # This keeps the wrist closer to the base at large positive yaw.
         corners[2:] = [[-.06, .075, -.28, .60, 0], [-.06, -.012, -.28, .86, 0],

@@ -74,6 +74,12 @@ unchanged. The hinge, catch, door stop and attached module move with the cabinet
 calibration remain fixed. The adapter accepts the same mode through
 `DisassemblyAdapter(init_mode="seeded", yaw_limit_deg=15)`.
 
+Seeded scenes use single-sample rendering so silhouette pixels in the
+depth buffer do not blend the gripper and latch. The front camera sits
+inside the enclosure to avoid a wall blocking the view. These settings
+apply to the seeded benchmark only. The five recorded views are
+`front`, `arm_wrist`, `fixture`, `latch` and `sweep`.
+
 Before approaching, the policy locates the latch pivot in the fixed side
 camera (`latch`). It estimates the initial yaw from the overhead door edge,
 then isolates the knob in cabinet coordinates. It fits the knob face in metric depth to estimate cabinet
@@ -86,14 +92,25 @@ from the pivot. The program rejects angles outside the calibrated lift
 range of 25° to less than 80°. It also stops on an unexpected shift of the
 pivot or face orientation.
 
-After the lift and withdrawal, a reading below 80° permits one adjusted
-lift only if the previous stroke gained at least 3°. A failed action or
+For −0.085 < yaw ≤ −0.02 rad the first lift uses a 34 mm offset and
+a 417 mm cabinet-frame Y target to avoid pulling the door early.
+Near zero yaw (−0.02 < yaw ≤ 0 rad) the first lift uses a 38 mm offset
+and a 408 mm cabinet-frame Y target. After the lift and withdrawal, the
+overhead edge measurement updates the latch frame by rotating the pivot
+around the hinge. Changes smaller than 0.008 rad are ignored. A swing
+outside [−0.065, 0.008] rad stops the program. The side camera must still
+confirm the predicted pivot and orientation.
+
+Below 80°, one adjusted lift is available after at least 3° of progress.
+If a preview blocked the previous stroke, the policy also permits one
+reposition when the observed angle remains in [38°, 50°) and changes by
+less than 1°. A failed action or
 contact guard stops execution immediately. This is intermittent visual
 feedback. The policy does not regulate force within a stroke.
 The host independently checks joint
 rotation and withdrawal. Cabinet height and latch-to-hinge distance are fixed.
 
-For yaw above 0.10 rad the policy hooks the bezel 280 mm below the
+For yaw above 0.085 rad the policy hooks the bezel 280 mm below the
 pivot and delays the wrist turn until insertion. This avoids an unreachable
 approach observed near +15°. During the pull the policy requests four depth frames from the fixed
 overhead `sweep` camera at 46-tick intervals. It fits a line to the top edge

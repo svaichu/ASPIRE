@@ -11,12 +11,14 @@ def controller():
     source = Path(__file__).resolve().parents[1] / "examples/disassembly/program.py"
     functions = [node for node in ast.parse(source.read_text()).body
                  if isinstance(node, ast.FunctionDef) and node.name in
-                 {"unlock", "withdraw", "lift_settings", "blend", "cabinet_point"}]
+                 {"latch_frame", "unlock", "withdraw", "lift_settings", "blend", "cabinet_point"}]
     import math
     state = SimpleNamespace(joint_positions={"primary": [0.] * 6})
     points = []
     namespace = dict(
         math=math,
+        get_observation=lambda name: SimpleNamespace(cameras={name: None}),
+        measure_door=lambda camera, heading: 0.,
         get_robot_state=lambda: state,
         solve=lambda tip, q, heading: q,
         plan_motion=lambda q: SimpleNamespace(ok=True, trajectory=q),
@@ -101,3 +103,40 @@ def test_no_unchecked_motion_when_withdrawal_is_blocked(controller):
     with pytest.raises(ValueError, match="No safe latch withdrawal"):
         policy["unlock"](0, 0, .2, True)
     assert len(points) == 116
+
+
+def test_frame_correction_preserves_hinge(controller):
+    policy, _ = controller
+    initial = (.02, -.01, -.05)
+    policy["measure_door"] = lambda *args: -.04
+    updated = policy["latch_frame"](*initial)
+    assert updated[2] == pytest.approx(-.09)
+    hinge = [.327, -.371, 1.24]
+    transform = policy["cabinet_point"]
+    assert transform(hinge, *initial) == pytest.approx(transform(hinge, *updated))
+    policy["measure_door"] = lambda *args: -.12
+    with pytest.raises(ValueError, match="door swing"):
+        policy["latch_frame"](*initial)
+
+
+def test_blocked_insertion_repositions_once(controller):
+    policy, points = controller
+    readings = iter([42., 42., 85.])
+
+    def follow(point, q, *pose):
+        points.append(point)
+        return None if len(points) == 350 else q
+
+    policy.update(follow=follow, read_progress=lambda *args: next(readings))
+    policy["unlock"](0, 0, .2, True)
+    assert list(readings) == []
+    assert any(x == pytest.approx(.286) and z == 1.16 for x, y, z in points)
+
+
+@pytest.mark.parametrize("heading, expected", [(-.05, (.281, .417)), (-.01, (.285, .408))])
+def test_near_zero_lift_clearance(controller, heading, expected):
+    policy, points = controller
+    readings = iter([35., 85.])
+    policy["read_progress"] = lambda *args: next(readings)
+    policy["unlock"](0, 0, heading, True)
+    assert min((x, y) for x, y, z in points if z == 1.16) == pytest.approx(expected)

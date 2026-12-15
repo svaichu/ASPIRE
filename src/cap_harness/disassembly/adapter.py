@@ -114,6 +114,15 @@ class DisassemblyAdapter:
         for key in spec.keys:
             key.ctrl = np.asarray(key.ctrl)[5:]
         self.model = spec.compile()
+        # Single-sample depth avoids mixed foreground and background at silhouettes.
+        if self.init_mode == "seeded":
+            self.model.vis.quality.offsamples = 0
+            # The stock front camera is outside the v3 enclosure. Aim from
+            # inside the wall at the workspace centre (0.68, 0, 1.0).
+            front = self.model.camera("front")
+            front.pos[:] = [1.85, .9, 1.9]
+            front.quat[:] = [.38518363, .21628267, .43924048, .78225519]
+            front.fovy[0] = 72
         self.data = mujoco.MjData(self.model)
         mujoco.mj_resetDataKeyframe(self.model, self.data, self.model.key("closed_locked").id)
         if self.init_mode == "seeded":

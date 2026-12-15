@@ -76,7 +76,9 @@ class DisassemblyMotionTests(unittest.TestCase):
         self.addCleanup(adapter.close)
         positions = []
         for seed in (115, 517, 115, 1, 3):
-            adapter.reset("wrench_pick", seed)
+            observation = adapter.reset("wrench_pick", seed)
+            assert adapter.model.vis.quality.offsamples == 0
+            assert np.std(observation.cameras["front"].rgb) > 10
             holder = adapter.data.body("tool_holder").xpos[:2].copy()
             wrench = adapter.data.body("ks_tools_10mm_extension").xpos[:2]
             np.testing.assert_allclose(wrench, holder, atol=1e-8)
